@@ -1,0 +1,137 @@
+import crypto from 'node:crypto';
+import { all, get, run } from './db.js';
+import { nowLocal } from './util.js';
+
+export const ROLE_LABELS = {
+  owner: 'المالكة',
+  manager: 'المديرة العامة',
+  receptionist: 'الاستقبال',
+  accountant: 'المحاسبة',
+  specialist: 'أخصائية',
+  inventory: 'أمينة المخزن'
+};
+
+export const ALL_PERMISSIONS = [
+  'dashboard.view',
+  'appointments.view', 'appointments.manage', 'appointments.override',
+  'customers.view', 'customers.manage', 'customers.finance', 'customers.medical',
+  'pos.use', 'pos.discount', 'pos.discount.approve', 'pos.refund', 'pos.credit', 'pos.reprint',
+  'services.view', 'services.manage',
+  'employees.view', 'employees.manage',
+  'inventory.view', 'inventory.manage',
+  'finance.view', 'finance.profit', 'finance.manage', 'finance.register',
+  'packages.view', 'packages.manage',
+  'loyalty.adjust',
+  'reports.view', 'reports.export',
+  'marketing.view',
+  'settings.view', 'settings.manage', 'users.manage', 'audit.view'
+];
+
+export const ROLE_PERMISSIONS = {
+  owner: ALL_PERMISSIONS,
+  manager: [
+    'dashboard.view', 'appointments.view', 'appointments.manage', 'appointments.override',
+    'customers.view', 'customers.manage', 'customers.finance', 'customers.medical',
+    'pos.use', 'pos.discount', 'pos.discount.approve', 'pos.refund', 'pos.credit', 'pos.reprint',
+    'services.view', 'services.manage', 'employees.view', 'employees.manage',
+    'inventory.view', 'inventory.manage',
+    'finance.view', 'finance.profit', 'finance.manage', 'finance.register',
+    'packages.view', 'packages.manage', 'loyalty.adjust', 'reports.view', 'reports.export', 'marketing.view',
+    'settings.view', 'settings.manage', 'audit.view'
+  ],
+  receptionist: [
+    'dashboard.view', 'appointments.view', 'appointments.manage',
+    'customers.view', 'customers.manage', 'customers.finance', 'customers.medical',
+    'pos.use', 'pos.discount', 'pos.reprint', 'finance.register',
+    'services.view', 'employees.view', 'inventory.view', 'packages.view'
+  ],
+  accountant: [
+    'dashboard.view', 'customers.view', 'customers.finance',
+    'pos.use', 'pos.refund', 'pos.reprint', 'pos.credit',
+    'services.view', 'employees.view', 'inventory.view', 'packages.view',
+    'finance.view', 'finance.profit', 'finance.manage', 'finance.register',
+    'reports.view', 'reports.export', 'marketing.view', 'audit.view'
+  ],
+  specialist: ['dashboard.view', 'appointments.view', 'customers.view', 'customers.medical', 'services.view'],
+  inventory: ['dashboard.view', 'inventory.view', 'inventory.manage', 'services.view']
+};
+
+export function permsFor(role) { return ROLE_PERMISSIONS[role] || []; }
+export function hasPerm(user, perm) {
+  if (!user) return false;
+  return permsFor(user.role).includes(perm);
+}
+
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `scrypt:${salt}:${hash}`;
+}
+export function verifyPassword(password, stored) {
+  try {
+    const [alg, salt, hash] = String(stored).split(':');
+    if (alg !== 'scrypt') return false;
+    const calc = crypto.scryptSync(String(password), salt, 64);
+    const expected = Buffer.from(hash, 'hex');
+    return expected.length === calc.length && crypto.timingSafeEqual(expected, calc);
+  } catch { return false; }
+}
+
+export function createSession(userId, ttlHours = 12) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const created = new Date();
+  const expires = new Date(created.getTime() + ttlHours * 3600 * 1000);
+  const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+  run('INSERT INTO sessions(token, user_id, created_at, expires_at) VALUES(?,?,?,?)', token, userId, fmt(created), fmt(expires));
+  return token;
+}
+
+export function destroySession(token) {
+  if (token) run('DELETE FROM sessions WHERE token = ?', token);
+}
+
+export function getUserByToken(token) {
+  if (!token) return null;
+  const row = get('SELECT u.*, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?', token);
+  if (!row) return null;
+  if (row.expires_at < nowLocal()) {
+    run('DELETE FROM sessions WHERE token = ?', token);
+    return null;
+  }
+  if (!row.is_active) return null;
+  return row;
+}
+
+export function publicUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id, username: row.username, full_name: row.full_name, role: row.role,
+    role_label: ROLE_LABELS[row.role] || row.role,
+    employee_id: row.employee_id || null, is_active: !!row.is_active,
+    permissions: permsFor(row.role)
+  };
+}
+
+export function listRoles() {
+  return Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label, permissions: permsFor(value) }));
+}
+
+// Lightweight in-memory login throttle: 8 failed attempts -> locked for 10 minutes
+const attempts = new Map();
+export function checkLoginThrottle(username) {
+  const rec = attempts.get(username);
+  if (!rec) return null;
+  if (rec.lockedUntil && rec.lockedUntil > Date.now()) {
+    return Math.ceil((rec.lockedUntil - Date.now()) / 60000);
+  }
+  return null;
+}
+export function registerLoginFailure(username) {
+  const rec = attempts.get(username) || { count: 0, lockedUntil: 0 };
+  rec.count += 1;
+  if (rec.count >= 8) { rec.lockedUntil = Date.now() + 10 * 60000; rec.count = 0; }
+  attempts.set(username, rec);
+}
+export function clearLoginFailures(username) { attempts.delete(username); }
+
+export function activeEmployees() { return all('SELECT * FROM employees WHERE is_active = 1 ORDER BY id'); }
