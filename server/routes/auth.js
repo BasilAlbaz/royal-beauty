@@ -1,6 +1,6 @@
 import { get, run, getSettings } from '../db.js';
 import {
-  verifyPassword, createSession, destroySession, publicUser, hasPerm,
+  verifyPassword, createSession, destroySession, publicUser, hasPerm, ALL_PERMISSIONS,
   checkLoginThrottle, registerLoginFailure, clearLoginFailures, listRoles
 } from '../auth.js';
 import { HttpError, nowLocal } from '../util.js';
@@ -30,15 +30,12 @@ export default function register(r) {
     return { ok: true };
   });
 
-  r.get('/api/auth/me', '*', (ctx) => ({ user: publicUser(ctx.user), can: Object.fromEntries([
-    'dashboard.view', 'appointments.view', 'appointments.manage', 'appointments.override',
-    'customers.view', 'customers.manage', 'customers.finance', 'customers.medical',
-    'pos.use', 'pos.discount', 'pos.discount.approve', 'pos.refund', 'pos.credit', 'pos.reprint',
-    'services.view', 'services.manage', 'employees.view', 'employees.manage',
-    'inventory.view', 'inventory.manage', 'finance.view', 'finance.profit', 'finance.manage', 'finance.register',
-    'packages.view', 'packages.manage', 'loyalty.adjust', 'reports.view', 'reports.export', 'marketing.view',
-    'settings.view', 'settings.manage', 'users.manage', 'audit.view'
-  ].map((p) => [p, hasPerm(ctx.user, p)])) }));
+  // The client-side `can` map is derived from the single source of truth (ALL_PERMISSIONS)
+  // so newly added permission groups (HR, payroll, …) never silently disappear from the UI.
+  r.get('/api/auth/me', '*', (ctx) => ({
+    user: publicUser(ctx.user),
+    can: Object.fromEntries(ALL_PERMISSIONS.map((p) => [p, hasPerm(ctx.user, p)]))
+  }));
 
   r.get('/api/public/info', null, () => {
     const s = getSettings();

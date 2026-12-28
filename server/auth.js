@@ -14,12 +14,16 @@ export const ROLE_LABELS = {
 export const ALL_PERMISSIONS = [
   'dashboard.view',
   'appointments.view', 'appointments.manage', 'appointments.override',
+  'online.view', 'online.manage', 'online.settings',
   'customers.view', 'customers.manage', 'customers.finance', 'customers.medical',
-  'pos.use', 'pos.discount', 'pos.discount.approve', 'pos.refund', 'pos.credit', 'pos.reprint',
+  'pos.use', 'pos.discount', 'pos.discount.approve', 'pos.refund', 'pos.refund.approve', 'pos.credit', 'pos.reprint',
   'services.view', 'services.manage',
   'employees.view', 'employees.manage',
-  'inventory.view', 'inventory.manage',
-  'finance.view', 'finance.profit', 'finance.manage', 'finance.register',
+  'hr.view', 'hr.manage', 'hr.self',
+  'payroll.view', 'payroll.manage', 'payroll.approve',
+  'inventory.view', 'inventory.manage', 'resources.view', 'resources.manage',
+  'suppliers.view', 'suppliers.manage', 'procurement.view', 'procurement.manage', 'procurement.pay',
+  'finance.view', 'finance.profit', 'finance.manage', 'finance.register', 'finance.expense.approve', 'finance.period.manage',
   'packages.view', 'packages.manage',
   'loyalty.adjust',
   'reports.view', 'reports.export',
@@ -31,29 +35,35 @@ export const ROLE_PERMISSIONS = {
   owner: ALL_PERMISSIONS,
   manager: [
     'dashboard.view', 'appointments.view', 'appointments.manage', 'appointments.override',
+    'online.view', 'online.manage', 'online.settings',
     'customers.view', 'customers.manage', 'customers.finance', 'customers.medical',
-    'pos.use', 'pos.discount', 'pos.discount.approve', 'pos.refund', 'pos.credit', 'pos.reprint',
+    'pos.use', 'pos.discount', 'pos.discount.approve', 'pos.refund', 'pos.refund.approve', 'pos.credit', 'pos.reprint',
     'services.view', 'services.manage', 'employees.view', 'employees.manage',
-    'inventory.view', 'inventory.manage',
-    'finance.view', 'finance.profit', 'finance.manage', 'finance.register',
+    'hr.view', 'hr.manage', 'payroll.view', 'payroll.manage', 'payroll.approve',
+    'inventory.view', 'inventory.manage', 'resources.view', 'resources.manage',
+    'suppliers.view', 'suppliers.manage', 'procurement.view', 'procurement.manage', 'procurement.pay',
+    'finance.view', 'finance.profit', 'finance.manage', 'finance.register', 'finance.expense.approve',
     'packages.view', 'packages.manage', 'loyalty.adjust', 'reports.view', 'reports.export', 'marketing.view',
     'settings.view', 'settings.manage', 'audit.view'
   ],
   receptionist: [
     'dashboard.view', 'appointments.view', 'appointments.manage',
+    'online.view', 'online.manage',
     'customers.view', 'customers.manage', 'customers.finance', 'customers.medical',
     'pos.use', 'pos.discount', 'pos.reprint', 'finance.register',
-    'services.view', 'employees.view', 'inventory.view', 'packages.view'
+    'services.view', 'employees.view', 'inventory.view', 'packages.view', 'resources.view'
   ],
   accountant: [
     'dashboard.view', 'customers.view', 'customers.finance',
-    'pos.use', 'pos.refund', 'pos.reprint', 'pos.credit',
+    'pos.use', 'pos.refund', 'pos.refund.approve', 'pos.reprint', 'pos.credit',
     'services.view', 'employees.view', 'inventory.view', 'packages.view',
+    'suppliers.view', 'procurement.view', 'procurement.manage', 'procurement.pay',
+    'hr.view', 'payroll.view', 'payroll.manage',
     'finance.view', 'finance.profit', 'finance.manage', 'finance.register',
     'reports.view', 'reports.export', 'marketing.view', 'audit.view'
   ],
-  specialist: ['dashboard.view', 'appointments.view', 'customers.view', 'customers.medical', 'services.view'],
-  inventory: ['dashboard.view', 'inventory.view', 'inventory.manage', 'services.view']
+  specialist: ['dashboard.view', 'appointments.view', 'customers.view', 'customers.medical', 'services.view', 'hr.self', 'resources.view'],
+  inventory: ['dashboard.view', 'inventory.view', 'inventory.manage', 'suppliers.view', 'suppliers.manage', 'procurement.view', 'procurement.manage', 'services.view']
 };
 
 export function permsFor(role) { return ROLE_PERMISSIONS[role] || []; }

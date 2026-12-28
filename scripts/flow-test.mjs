@@ -1,6 +1,6 @@
-// ROYAL BEAUTY — end-to-end business flow test (runs against a live server on :4000)
-// Usage: node scripts/flow-test.mjs   (run `npm run seed` afterwards to restore pristine demo data)
-const BASE = process.env.RB_URL || 'http://localhost:4000';
+// Run only through the disposable isolated test harness.
+const BASE = process.env.RB_URL;
+if (!BASE || process.env.RB_ISOLATED_TEST !== '1') throw new Error('Run via npm run test:isolated; this suite mutates test data.');
 let token = '';
 let failures = 0;
 let checks = 0;
@@ -95,8 +95,11 @@ check(dupInv.code === 'already_invoiced', 'duplicate invoice for same appointmen
 const accountant = await call('POST', '/api/auth/login', { username: 'accountant', password: 'royal123' });
 token = accountant.token;
 const ref = await call('POST', `/api/invoices/${inv.id}/refunds`, { reason: 'اختبار استرداد', method: 'cash', items: [{ item_id: inv.items[0].id, qty: 1 }] });
-check(ref.refund?.id && Number(ref.refund.amount) > 0, 'refund created ' + ref.refund?.number + ' amount=' + ref.refund?.amount);
-check(ref.invoice?.status === 'refunded', 'refund reverses invoice to refunded status', 'status=' + ref.invoice?.status);
+check(ref.refund?.id && ref.refund.status === 'pending' && Number(ref.refund.amount) > 0, 'refund request created and held for approval ' + ref.refund?.number);
+const selfApprove = await call('POST', `/api/finance/refunds/${ref.refund.id}/approve`, {}, 403);
+check(selfApprove.code === 'self_approval_forbidden', 'refund requester cannot approve her own request');
+await login('owner');
+await call('POST', `/api/finance/refunds/${ref.refund.id}/approve`, {});
 const invAfterRef = await call('GET', `/api/invoices/${inv.id}`);
 check(invAfterRef.refunded_total > 0 && invAfterRef.status === 'refunded', 'invoice fully refunded', `refunded=${invAfterRef.refunded_total} status=${invAfterRef.status}`);
 const collectRefunded = await call('POST', `/api/invoices/${inv.id}/payments`, { amount: 1, method: 'cash' }, 400);
@@ -148,7 +151,8 @@ if (redCtx) {
   check(!after || after.used_sessions === before + 1, 'package session consumed', `before=${before} after=${after?.used_sessions}`);
   // reverse the redemption (credit note with zero cash) → session restored
   const redRef = await call('POST', `/api/invoices/${redInv.id}/refunds`, { reason: 'عكس استبدال جلسة', method: 'cash', items: [{ item_id: redInv.items[0].id, qty: 1 }] });
-  check(!!redRef.refund?.id, 'redemption reversed via credit note ' + redRef.refund?.number);
+  check(!!redRef.refund?.id && redRef.refund.status === 'pending', 'redemption refund request created for approval ' + redRef.refund?.number);
+  await login('accountant'); await call('POST', `/api/finance/refunds/${redRef.refund.id}/approve`, {}); await login('owner');
   const cAfter2 = await call('GET', `/api/pos/context?customer_id=${redCustId}`);
   const after2 = cAfter2.package_items.find((x) => x.id === pItem.id);
   check(!!after2 && after2.used_sessions === before, 'package session restored after reversal', `before=${before} now=${after2?.used_sessions}`);
@@ -163,7 +167,8 @@ check(prodSale.id && prodSale.status === 'paid', 'product sale ' + product.name)
 const overStock = await call('POST', '/api/invoices', { customer_id: custId, items: [{ item_type: 'product', ref_id: product.id, qty: 999 }], payments: [{ method: 'card', amount: product.sale_price * 999 }] }, 409);
 check(overStock.code === 'insufficient_product_stock', 'insufficient stock blocked');
 const prodRef = await call('POST', `/api/invoices/${prodSale.id}/refunds`, { reason: 'اختبار إرجاع منتج', method: 'cash', items: [{ item_id: prodSale.items[0].id, qty: 1 }] });
-check(!!prodRef.refund?.id, 'product refund created');
+check(!!prodRef.refund?.id && prodRef.refund.status === 'pending', 'product refund request created for approval');
+await login('accountant'); await call('POST', `/api/finance/refunds/${prodRef.refund.id}/approve`, {}); await login('owner');
 const catalogAfter = await call('GET', '/api/pos/catalog');
 const productAfter = catalogAfter.products.find((p) => p.id === product.id);
 check(productAfter.stock_qty === stockBefore, 'product refund restocked', `before=${stockBefore} after=${productAfter.stock_qty}`);

@@ -16,9 +16,19 @@ export function fmtDT(d) {
 }
 export function nowLocal() { return fmtDT(new Date()); }
 export function todayLocal() { return nowLocal().slice(0, 10); }
+function validCalendarDate(date) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ''));
+  if (!match) return false;
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1) return false;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= daysInMonth[month - 1];
+}
 export function parseDT(s) {
   if (!s) return null;
   const str = String(s);
+  if (!validCalendarDate(str.slice(0, 10))) return null;
   const d = new Date(str.length <= 10 ? str + 'T00:00:00' : str);
   return isNaN(d.getTime()) ? null : d;
 }
@@ -45,7 +55,7 @@ export function minutesOf(hhmm) {
 export function minutesToHm(mins) { return `${p2(Math.floor(mins / 60))}:${p2(mins % 60)}`; }
 export function atTime(dateStr, hhmm) { return `${String(dateStr).slice(0, 10)}T${hhmm.length === 5 ? hhmm + ':00' : hhmm}`; }
 export function overlap(aStart, aEnd, bStart, bEnd) { return aStart < bEnd && bStart < aEnd; }
-export function isValidDateStr(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !!parseDT(s); }
+export function isValidDateStr(s) { return validCalendarDate(s); }
 export function diffDays(a, b) { return Math.round((parseDT(String(b).slice(0, 10)) - parseDT(String(a).slice(0, 10))) / 86400000); }
 export function todayWithOffset(n = 0) { return addDays(todayLocal(), n); }
 

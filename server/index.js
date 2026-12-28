@@ -3,10 +3,11 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { initSchema } from './db.js';
+import { CONFIG } from './config.js';
+import { all, db, get, initSchema } from './db.js';
 import { ensureSeeded } from './seed.js';
 import { createRouter } from './router.js';
-import { getUserByToken, hasPerm } from './auth.js';
+import { getUserByToken, hasPerm, verifyPassword } from './auth.js';
 import { HttpError } from './util.js';
 import registerAuth from './routes/auth.js';
 import registerDashboard from './routes/dashboard.js';
@@ -18,20 +19,51 @@ import registerPos from './routes/pos.js';
 import registerFinance from './routes/finance.js';
 import registerPackages from './routes/packages.js';
 import registerMarketing from './routes/marketing.js';
+import registerHr from './routes/hr.js';
+import registerProcurement from './routes/procurement.js';
+import registerResources from './routes/resources.js';
+import registerOnline from './routes/online.js';
 import registerAdmin from './routes/admin.js';
+import { expireOnlineHolds } from './logic/online-booking.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-const PORT = Number(process.env.PORT || 4000);
 
-initSchema();
-const seededNow = ensureSeeded();
+function assertProductionDatabase() {
+  const tables = new Set(all("SELECT name FROM sqlite_master WHERE type = 'table'").map((row) => row.name));
+  const missing = ['users', 'audit_logs', 'sessions'].filter((name) => !tables.has(name));
+  if (missing.length) {
+    throw new Error(`Production database schema is missing (${missing.join(', ')}). Run scripts/bootstrap-admin.mjs first.`);
+  }
+  const users = all('SELECT password_hash FROM users');
+  if (!users.length) throw new Error('Production database has no administrator. Run scripts/bootstrap-admin.mjs first.');
+  if (get("SELECT id FROM audit_logs WHERE action = 'system.seeded' LIMIT 1")) {
+    throw new Error('Refusing to start with a demo-seeded database in production.');
+  }
+  if (users.some((user) => verifyPassword('royal123', user.password_hash))) {
+    throw new Error('Refusing to start with the demo password in production; use a fresh production database.');
+  }
+}
+
+let seededNow = false;
+if (CONFIG.production) {
+  assertProductionDatabase();
+} else {
+  initSchema();
+  seededNow = ensureSeeded();
+}
 
 const router = createRouter();
 [
   registerAuth, registerDashboard, registerAppointments, registerCustomers, registerServicesEmployees,
-  registerInventory, registerPos, registerFinance, registerPackages, registerMarketing, registerAdmin
+  registerInventory, registerPos, registerFinance, registerPackages, registerMarketing, registerHr, registerProcurement, registerResources, registerOnline, registerAdmin
 ].forEach((fn) => fn(router));
+
+// Release expired online-booking holds even when nobody is browsing the public page.
+const holdSweeper = setInterval(() => {
+  try { expireOnlineHolds(); } catch (e) { console.error('[ROYAL BEAUTY] online hold sweep failed:', e?.message || e); }
+}, 60_000);
+holdSweeper.unref();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -95,8 +127,12 @@ async function handleApi(req, res, url, pathname) {
 function serveStatic(req, res, pathname) {
   if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); res.end(); return; }
   let rel = pathname === '/' ? '/index.html' : pathname;
-  let filePath = path.normalize(path.join(PUBLIC_DIR, rel));
-  if (!filePath.startsWith(PUBLIC_DIR)) { res.writeHead(403); res.end('Forbidden'); return; }
+  if (rel === '/book' || rel === '/book/') rel = '/book.html';
+  let filePath = path.resolve(PUBLIC_DIR, `.${rel}`);
+  const relativePath = path.relative(PUBLIC_DIR, filePath);
+  if (relativePath === '..' || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {
+    res.writeHead(403); res.end('Forbidden'); return;
+  }
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     const ext = path.extname(rel);
     if (ext && ext !== '.html') { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
@@ -121,6 +157,14 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const pathname = decodeURIComponent(url.pathname);
+    if (req.method === 'GET' && pathname === '/healthz') {
+      try {
+        if (get('SELECT 1 AS ok')?.ok !== 1) throw new Error('Database health check failed.');
+        return sendJson(res, 200, { ok: true });
+      } catch {
+        return sendJson(res, 503, { ok: false });
+      }
+    }
     if (pathname.startsWith('/api/')) return await handleApi(req, res, url, pathname);
     return serveStatic(req, res, pathname);
   } catch (e) {
@@ -137,12 +181,29 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
+server.listen(CONFIG.port, CONFIG.host, () => {
   console.log('');
   console.log('  ✦ ROYAL BEAUTY — Beauty Center Management System');
   console.log('  ─────────────────────────────────────────────────');
-  console.log(`  ➜  http://localhost:${PORT}`);
+  console.log(`  ➜  http://${CONFIG.host}:${CONFIG.port}`);
   console.log(`  ➜  Database: ${seededNow ? 'new demo data seeded' : 'existing data loaded'}`);
-  console.log('  ➜  Demo accounts (password: royal123): owner · manager · reception · accountant · inventory · mona · nour · salma · yasmin · rana · dina');
+  if (!CONFIG.production) console.log('  ➜  Demo accounts (password: royal123): owner · manager · reception · accountant · inventory · mona · nour · salma · yasmin · rana · dina');
   console.log('');
 });
+
+let shuttingDown = false;
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[ROYAL BEAUTY] graceful shutdown (${signal})`);
+    server.close((error) => {
+      try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch { /* SQLite closes safely after the last connection. */ }
+      try { db.close(); } catch (closeError) { console.error('[ROYAL BEAUTY] database close failed:', closeError.message); }
+      if (error) {
+        console.error('[ROYAL BEAUTY] server shutdown failed:', error.message);
+        process.exitCode = 1;
+      }
+    });
+  });
+}

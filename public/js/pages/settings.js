@@ -9,22 +9,32 @@ const ROLE_DESC = {
   owner: 'صلاحيات كاملة على كل وحدات النظام بما فيها إدارة المستخدمين والإعدادات.',
   manager: 'كل الصلاحيات التشغيلية والمالية والإدارية ما عدا إدارة المستخدمين.',
   receptionist: 'الحجوزات، العميلات، نقطة البيع وإدارة الخزنة اليومية.',
-  accountant: 'المالية، الخزنة، التقارير، الاستردادات، التسويق وسجل التدقيق.',
-  specialist: 'ترى حجوزاتها وعميلاتها فقط — بدون أسعار أو بيانات مالية.',
-  inventory: 'إدارة المخزون والمنتجات وحركات المخزون فقط.'
+  accountant: 'المالية والخزنة، اعتماد طلبات الاسترداد من مستخدم آخر، عرض الموردين والمشتريات وسداد الموردين، الحضور وإعداد مسير الرواتب (بدون اعتماد أو صرف)، التقارير والتسويق وسجل التدقيق. لا تقفل الفترات المالية.',
+  specialist: 'ترى حجوزاتها وعميلاتها فقط — بدون أسعار أو بيانات مالية. بالإضافة إلى شاشة «حضوري وراتبي»: تسجيل الحضور والانصراف، طلبات إجازتها، مستهدفها وقسائم رواتبها.',
+  inventory: 'إدارة المخزون والمنتجات والموردين وأوامر الشراء وفواتير المشتريات والمرتجعات؛ دون صلاحية سداد الموردين أو إدارة الخزنة.'
 };
 
 const AUDIT_LABELS = {
   'auth.login': 'تسجيل دخول', 'auth.login_failed': 'محاولة دخول فاشلة', 'auth.logout': 'تسجيل خروج',
   'customer.created': 'إضافة عميلة', 'customer.updated': 'تعديل عميلة',
   'appointment.created': 'حجز موعد', 'appointment.status_changed': 'تغيير حالة حجز', 'appointment.cancelled': 'إلغاء حجز', 'appointment.rescheduled': 'إعادة جدولة حجز',
-  'invoice.issued': 'إصدار فاتورة', 'invoice.payment_collected': 'تحصيل مديونية فاتورة', 'invoice.refunded': 'استرداد فاتورة',
-  'register.opened': 'فتح الخزنة', 'register.closed': 'إقفال الخزنة', 'expense.created': 'تسجيل مصروف',
+  'invoice.issued': 'إصدار فاتورة', 'invoice.payment_collected': 'تحصيل مديونية فاتورة', 'invoice.refund_requested': 'طلب استرداد فاتورة', 'invoice.refunded': 'اعتماد وتنفيذ استرداد', 'invoice.refund_rejected': 'رفض طلب استرداد',
+  'register.opened': 'فتح الخزنة', 'register.closed': 'إقفال الخزنة', 'expense.created': 'تسجيل مصروف', 'expense.approval_requested': 'طلب اعتماد مصروف', 'expense.approved': 'اعتماد مصروف', 'expense.rejected': 'رفض مصروف', 'finance.period_locked': 'قفل فترة مالية', 'finance.period_unlocked': 'إعادة فتح فترة مالية',
   'service.created': 'إضافة خدمة', 'service.updated': 'تعديل خدمة', 'employee.created': 'إضافة أخصائية', 'employee.updated': 'تعديل أخصائية',
   'product.created': 'إضافة منتج', 'product.updated': 'تعديل منتج', 'inventory.purchase': 'توريد مخزون', 'inventory.adjustment': 'تسوية مخزون',
   'package.created': 'إنشاء باقة', 'package.updated': 'تعديل باقة',
+  'supplier.created': 'إضافة مورد', 'supplier.updated': 'تعديل بيانات مورد',
+  'po.created': 'إنشاء أمر شراء', 'po.updated': 'تعديل أمر شراء', 'po.ordered': 'إرسال أمر شراء للمورد', 'po.cancelled': 'إلغاء أمر شراء', 'po.received': 'استلام أمر شراء',
+  'purchase_invoice.created': 'تسجيل فاتورة مشتريات', 'purchase_invoice.voided': 'إلغاء فاتورة مشتريات', 'supplier_payment.created': 'سداد لمورد', 'purchase_return.created': 'تسجيل مرتجع مشتريات',
   'settings.updated': 'تعديل الإعدادات', 'user.created': 'إضافة مستخدم', 'user.updated': 'تعديل مستخدم', 'user.updated_password': 'تغيير كلمة مرور',
-  'loyalty.adjusted': 'تعديل نقاط ولاء', 'discount.approved': 'اعتماد خصم'
+  'loyalty.adjusted': 'تعديل نقاط ولاء', 'discount.approved': 'اعتماد خصم',
+  'hr.attendance_recorded': 'تسجيل حضور وانصراف', 'hr.attendance_deleted': 'حذف سجل حضور',
+  'hr.clock_in': 'تسجيل حضور ذاتي', 'hr.clock_out': 'تسجيل انصراف ذاتي',
+  'hr.leave_requested': 'طلب إجازة', 'hr.leave_approved': 'اعتماد إجازة', 'hr.leave_rejected': 'رفض إجازة', 'hr.leave_cancelled': 'إلغاء إجازة',
+  'hr.target_set': 'تحديد مستهدف شهري', 'hr.target_deleted': 'حذف مستهدف شهري',
+  'hr.adjustment_created': 'إضافة بدل / خصم / سلفة', 'hr.adjustment_deleted': 'حذف بدل / خصم / سلفة',
+  'hr.payroll_created': 'إنشاء مسودة مسير رواتب', 'hr.payroll_refreshed': 'تحديث مسير رواتب', 'hr.payroll_approved': 'اعتماد مسير رواتب',
+  'hr.payroll_reverted': 'إرجاع مسير رواتب لمسودة', 'hr.payroll_paid': 'صرف مسير رواتب', 'hr.payroll_deleted': 'حذف مسودة مسير رواتب'
 };
 
 export async function render(el, ctx) {
@@ -98,6 +108,17 @@ export async function render(el, ctx) {
             <div class="form-grid">
               <div class="field"><label>حد الخصم بدون اعتماد — نسبة (%)</label><input class="input" type="number" min="0" max="100" id="set-disc-pct" value="${s.discount_threshold_percent ?? 10}" ${ro}><div class="hint">أي خصم نسبي أعلى من هذه النسبة يوقف إصدار الفاتورة حتى تعتمد المديرة/المالكة. (0 = كل خصم يحتاج اعتماد)</div></div>
               <div class="field"><label>حد الخصم بدون اعتماد — مبلغ (ج.م)</label><div class="input-suffix"><input class="input" type="number" min="0" id="set-disc-amt" value="${s.discount_threshold_amount ?? 200}" ${ro}><span>ج.م</span></div><div class="hint">أي خصم بمبلغ أكبر من هذا الحد يحتاج اعتماد إدارة.</div></div>
+              <div class="field"><label>حد اعتماد المصروفات (ج.م)</label><div class="input-suffix"><input class="input" type="number" min="0" max="1000000" id="set-exp-threshold" value="${s.expense_approval_threshold ?? 1000}" ${ro}><span>ج.م</span></div><div class="hint">المصروفات الأعلى من هذا الحد تتطلب اعتماد مديرة/مالكة أخرى قبل احتسابها ماليًا. 0 = كل مصروف يحتاج اعتمادًا.</div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><div><h3>الحضور والرواتب</h3><div class="sub">تُستخدم في حساب التأخير وخصم الغياب بمسير الرواتب</div></div></div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="field"><label>فترة السماح للتأخير (دقيقة)</label><input class="input" type="number" min="0" max="120" step="1" id="set-grace" value="${s.late_grace_minutes ?? 10}" ${ro}><div class="hint">التسجيل بعد (بداية الشيفت + فترة السماح) يُحتسب تأخيرًا بعدد الدقائق الزائدة. 0 = بدون سماح.</div></div>
+              <div class="field"><label>أيام العمل الشهرية لخصم الغياب</label><input class="input" type="number" min="20" max="31" step="1" id="set-workdays" value="${s.payroll_work_days ?? 30}" ${ro}><div class="hint">خصم اليوم = الراتب الأساسي ÷ عدد أيام العمل. الافتراضي 30 يومًا.</div></div>
             </div>
           </div>
         </div>
@@ -126,8 +147,12 @@ export async function render(el, ctx) {
         working_days: qsa('.set-day', body).filter((c) => c.checked).map((c) => Number(c.value)),
         slot_step: Number(qs('#set-step', body).value), deposit_percent: Number(qs('#set-deposit', body).value),
         discount_threshold_percent: Number(qs('#set-disc-pct', body).value), discount_threshold_amount: Number(qs('#set-disc-amt', body).value),
-        tax_rate: Number(qs('#set-tax', body).value), loyalty_divisor: Number(qs('#set-loyalty', body).value)
+        expense_approval_threshold: Number(qs('#set-exp-threshold', body).value),
+        tax_rate: Number(qs('#set-tax', body).value), loyalty_divisor: Number(qs('#set-loyalty', body).value),
+        late_grace_minutes: Number(qs('#set-grace', body).value), payroll_work_days: Number(qs('#set-workdays', body).value)
       };
+      if (!Number.isInteger(payload.late_grace_minutes) || payload.late_grace_minutes < 0 || payload.late_grace_minutes > 120) { errEl.textContent = 'فترة السماح للتأخير لازم تكون رقمًا صحيحًا بين 0 و120 دقيقة.'; errEl.classList.remove('hidden'); return; }
+      if (!Number.isInteger(payload.payroll_work_days) || payload.payroll_work_days < 20 || payload.payroll_work_days > 31) { errEl.textContent = 'أيام العمل الشهرية لخصم الغياب لازم تكون رقمًا صحيحًا بين 20 و31.'; errEl.classList.remove('hidden'); return; }
       if (!payload.working_days.length) { errEl.textContent = 'اختاري يوم عمل واحدًا على الأقل.'; errEl.classList.remove('hidden'); return; }
       if (payload.open_time >= payload.close_time) { errEl.textContent = 'وقت الفتح لازم يكون قبل وقت الإغلاق.'; errEl.classList.remove('hidden'); return; }
       if (!payload.center_name) { errEl.textContent = 'اكتبي الاسم التجاري للمركز.'; errEl.classList.remove('hidden'); return; }
@@ -187,7 +212,7 @@ export async function render(el, ctx) {
         <div class="field"><label>اسم الدخول (بالإنجليزية) <span class="req">*</span></label><input class="input ltr" id="uf-username" value="${esc(user?.username || '')}" placeholder="hoda" ${isEdit ? 'disabled' : ''} autocomplete="off"><div class="hint">${isEdit ? 'اسم الدخول غير قابل للتعديل.' : '3–30 حرف إنجليزي/أرقام صغيرة بدون مسافات.'}</div></div>
         <div class="field"><label>الدور الوظيفي <span class="req">*</span></label><select class="select" id="uf-role">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${k === role ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select><div class="hint" id="uf-roledesc">${esc(ROLE_DESC[role] || '')}</div></div>
         <div class="field"><label>مرتبط بملف موظفة</label><select class="select" id="uf-emp"><option value="">— بدون ربط —</option>${employees.map((e) => `<option value="${e.id}" ${Number(user?.employee_id) === e.id ? 'selected' : ''}>${esc(e.full_name)}${e.is_active ? '' : ' (موقوفة)'}</option>`).join('')}</select><div class="hint" id="uf-emp-hint">إلزامي لحساب «أخصائية» — يحدد الحجوزات والعميلات التي تراها.</div></div>
-        <div class="field"><label>${isEdit ? 'كلمة مرور جديدة (اتركيها فارغة للإبقاء على الحالية)' : 'كلمة المرور'} ${isEdit ? '' : '<span class="req">*</span>'}</label><input class="input ltr" id="uf-pass" type="password" autocomplete="new-password" placeholder="6 أحرف على الأقل"><div class="hint">لا تقل عن 6 أحرف. تُخزَّن مشفّرة (scrypt).</div></div>
+        <div class="field"><label>${isEdit ? 'كلمة مرور جديدة (اتركيها فارغة للإبقاء على الحالية)' : 'كلمة المرور'} ${isEdit ? '' : '<span class="req">*</span>'}</label><input class="input ltr" id="uf-pass" type="password" autocomplete="new-password" placeholder="كلمة مرور قوية"><div class="hint">6 أحرف على الأقل محليًا؛ في الإنتاج 16 حرفًا وثلاثة أنواع أحرف، دون اسم المستخدم. تُخزَّن مشفّرة (scrypt).</div></div>
         <div class="field"><label>الحالة</label><label class="check" style="margin-top:6px"><input type="checkbox" id="uf-active" ${!user || user.is_active ? 'checked' : ''}> <span>الحساب نشط ويمكنه تسجيل الدخول</span></label>${isEdit && user.id === store.user.id ? '<div class="hint">أنت تعدّل حسابك الحالي.</div>' : ''}</div>
         <div class="form-error span-2 hidden" id="uf-err"></div>
       </div>`,

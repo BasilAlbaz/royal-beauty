@@ -15,7 +15,7 @@ export function invoicePaper(d, opts = {}) {
   const items = d.items || [];
   const payments = d.payments || [];
   const refunds = d.refunds || [];
-  const remaining = Math.round((Number(d.total) - Number(d.paid_total)) * 100) / 100;
+  const remaining = Math.round((Number(d.total) - Number(d.paid_total) - Number(d.refunded_total || 0)) * 100) / 100;
   const itemRows = items.map((it, idx) => `
     <tr>
       <td class="c">${idx + 1}</td>
@@ -29,7 +29,12 @@ export function invoicePaper(d, opts = {}) {
       <td class="l num bold">${money(it.net_total)}</td>
     </tr>`).join('');
   const payRows = payments.map((p) => `<div class="pr-line"><span>${esc(PAY_TYPES[p.type] || p.type)} · ${esc(METHODS[p.method] || p.method)} <span class="pr-meta">${esc(p.receipt_no || '')} · ${esc(fmtDateTime(p.created_at))}</span></span><span class="num ${p.amount < 0 ? 'red' : ''}">${p.amount < 0 ? '' : '+'}${money(p.amount)}</span></div>`).join('');
-  const refundRows = refunds.map((r) => `<div class="pr-line"><span>إشعار دائن ${esc(r.number)} <span class="pr-meta">${esc(r.reason)} · ${esc(fmtDate(r.created_at))}</span></span><span class="num red">−${money(r.amount)}</span></div>`).join('');
+  const refundRows = refunds.map((r) => {
+    const pending = r.status === 'pending', rejected = r.status === 'rejected';
+    const label = pending ? 'طلب استرداد — قيد الاعتماد' : rejected ? 'طلب استرداد — مرفوض' : `إشعار دائن ${r.number}`;
+    const amount = r.status === 'approved' ? `−${money(r.amount)}` : '—';
+    return `<div class="pr-line"><span>${esc(label)} <span class="pr-meta">${esc(r.reason)} · ${esc(fmtDate(r.created_at))}${r.approved_by_name ? ` · اعتماد ${esc(r.approved_by_name)}` : ''}${r.rejection_reason ? ` · ${esc(r.rejection_reason)}` : ''}</span></span><span class="num ${r.status === 'approved' ? 'red' : ''}">${amount}</span></div>`;
+  }).join('');
   return `
   <div class="inv-paper ${opts.print ? 'print' : ''}">
     <div class="ip-head">
@@ -61,7 +66,7 @@ export function invoicePaper(d, opts = {}) {
         ${d.discount_total > 0 ? `<div class="ip-note"><b>خصم:</b> ${money(d.discount_total)}${d.discount_reason ? ` — ${esc(d.discount_reason)}` : ''}</div>` : ''}
         ${d.approval_note ? `<div class="ip-note">${esc(d.approval_note)}</div>` : ''}
         ${d.notes ? `<div class="ip-note"><b>ملاحظات:</b> ${esc(d.notes)}</div>` : ''}
-        ${refunds.length ? `<div class="ip-note"><b>الإشعارات المدينة:</b></div>${refunds.map((r) => `<div class="ip-note">${esc(r.number)} — ${money(r.amount)} (${esc(r.reason)})</div>`).join('')}` : ''}
+        ${refunds.some((r) => r.status === 'approved') ? `<div class="ip-note"><b>الإشعارات المدينة:</b></div>${refunds.filter((r) => r.status === 'approved').map((r) => `<div class="ip-note">${esc(r.number)} — ${money(r.amount)} (${esc(r.reason)})</div>`).join('')}` : ''}
       </div>
       <div class="ip-totals">
         <div class="ip-trow"><span>الإجمالي قبل الخصم</span><span class="num">${money(d.subtotal)}</span></div>
@@ -184,14 +189,14 @@ function openRefundModal(d, parentHandle, onDone) {
     if (!items.length) { toast('اختاري بندًا واحدًا على الأقل للاسترداد', 'error'); return; }
     const hasZero = [...m.el.querySelectorAll('.refund-line')].some((row) => qs('.rf-check', row).checked && Number(row.dataset.unit) === 0);
     const ok = await confirmDialog({
-      title: 'تأكيد الاسترداد', danger: true, confirmText: 'نعم، نفّذي الاسترداد',
-      message: hasZero ? 'سيتم عكس استخدام جلسات الباقة وإصدار إشعار دائن. هل تريدين المتابعة؟' : 'سيتم رد المبلغ نقدًا/حسب الطريقة المختارة وإصدار إشعار دائن. هذا الإجراء نهائي ولا يمكن التراجع عنه.'
+      title: 'إرسال طلب استرداد', danger: true, confirmText: 'إرسال للاعتماد',
+      message: hasZero ? 'سيُرسل طلب عكس جلسة الباقة للاعتماد. لن تُعاد الجلسة أو يُصدر الإشعار قبل اعتماد مستخدم آخر.' : 'سيُرسل طلب الاسترداد للمحاسبة/الإدارة. لن يُرد المبلغ ولن يتغير المخزون أو العمولة حتى يعتمد مستخدم آخر.'
     });
     if (!ok) return;
     setLoading(btn, true, 'جارٍ التنفيذ…');
     try {
       const res = await api.post(`/api/invoices/${d.id}/refunds`, { reason, method: qs('#rf-method', m.el).value, items });
-      toast(`تم إصدار إشعار دائن ${res.refund.number} بمبلغ ${money(res.refund.amount)}`, 'success', 4500);
+      toast(`تم إرسال طلب الاسترداد ${res.refund.number} بقيمة ${money(res.refund.amount)} لاعتماد المحاسبة/الإدارة`, 'success', 4500);
       m.close();
       onDone?.(res);
     } catch (e) { setLoading(btn, false); toastError(e); }
@@ -215,10 +220,11 @@ export async function openInvoiceModal(invoiceId, opts = {}) {
     render(d);
   };
   const render = (d) => {
-    const remaining = Math.round((Number(d.total) - Number(d.paid_total)) * 100) / 100;
+    const remaining = Math.round((Number(d.total) - Number(d.paid_total) - Number(d.refunded_total || 0)) * 100) / 100;
     const hasRedemption = (d.items || []).some((it) => it.redemption_item_id);
-    const canCollect = d.status !== 'refunded' && remaining > 0.005 && can('pos.use');
-    const canRefund = can('pos.refund') && (Number(d.paid_total) > 0.005 || hasRedemption);
+    const hasPendingRefund = (d.refunds || []).some((r) => r.status === 'pending');
+    const canCollect = d.status !== 'refunded' && remaining > 0.005 && can('pos.use') && !hasPendingRefund;
+    const canRefund = can('pos.refund') && !hasPendingRefund && (Number(d.paid_total) > 0.005 || hasRedemption);
     const footer = `
       <button class="btn btn-ghost" data-close>${icon('x', 16)} إغلاق</button>
       <div class="grow"></div>

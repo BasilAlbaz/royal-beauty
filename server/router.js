@@ -9,6 +9,7 @@ export function createRouter() {
     get: (p, perms, h) => add('GET', p, perms, h),
     post: (p, perms, h) => add('POST', p, perms, h),
     patch: (p, perms, h) => add('PATCH', p, perms, h),
+    put: (p, perms, h) => add('PUT', p, perms, h),
     delete: (p, perms, h) => add('DELETE', p, perms, h),
     match(method, pathname) {
       for (const r of routes) {

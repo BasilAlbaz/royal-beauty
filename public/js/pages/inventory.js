@@ -44,7 +44,7 @@ export async function render(el) {
     const exp = products.filter((p) => p.expiring_soon || p.expired).length;
     wrap.innerHTML = `
       <div class="mini-stat"><span class="ms-ic">${icon('box', 18)}</span><div><b class="num">${fmtNum(products.length)}</b><span>منتج مسجّل · ${products.filter((p) => p.kind === 'retail').length} للبيع · ${products.filter((p) => p.kind === 'consumable').length} مستهلك</span></div></div>
-      <div class="mini-stat"><span class="ms-ic" style="background:var(--green-soft);color:var(--green)">${icon('coins', 18)}</span><div><b class="num">${money(costValue)}</b><span>قيمة المخزون الحالية بسعر التكلفة</span></div></div>
+      <div class="mini-stat"><span class="ms-ic" style="background:var(--green-soft);color:var(--green)">${icon('wallet', 18)}</span><div><b class="num">${money(costValue)}</b><span>قيمة المخزون الحالية بسعر التكلفة</span></div></div>
       <div class="mini-stat"><span class="ms-ic" style="background:var(--amber-soft);color:var(--amber)">${icon('alert', 18)}</span><div><b class="num">${low + out}</b><span>تحت حد إعادة الطلب · <span class="red">${out} نافذ</span></span></div></div>
       <div class="mini-stat"><span class="ms-ic" style="background:var(--red-soft);color:var(--red)">${icon('calendar', 18)}</span><div><b class="num">${exp}</b><span>قريبة انتهاء الصلاحية (30 يوم) أو منتهية</span></div></div>`;
   }
@@ -153,7 +153,7 @@ export async function render(el) {
     qs('#mv-count').textContent = `${list.length} حركة`;
     if (!list.length) { wrap.innerHTML = emptyState('activity', 'لا توجد حركات مخزون', 'ستظهر هنا كل عمليات الشراء والتسوية والبيع والاستهلاك.'); return; }
     const typePill = (t) => {
-      const cls = t === 'purchase' || t === 'opening' || t === 'refund_return' ? 'green' : t === 'sale' ? 'blue' : t === 'service_consumption' ? 'gold' : t === 'adjustment' ? 'amber' : 'neutral';
+      const cls = t === 'purchase' || t === 'opening' || t === 'refund_return' ? 'green' : t === 'sale' ? 'blue' : t === 'service_consumption' ? 'gold' : t === 'adjustment' ? 'amber' : t === 'purchase_return' ? 'red' : 'neutral';
       return `<span class="pill pill-${cls} no-dot">${esc(MOVE_TYPES[t] || t)}</span>`;
     };
     wrap.innerHTML = `<div class="table-wrap"><table class="table">

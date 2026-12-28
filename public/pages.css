@@ -149,7 +149,8 @@
 .cal-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 20px; font-size: 11.5px; color: var(--ink-2); background: #fff; border-bottom: 1px solid var(--line); }
 .cal-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .cal-legend .muted { margin-inline-start: auto; gap: 4px; }
-.lg { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+/* Calendar-legend dots. Deliberately NOT named `.lg` — that collides with the modal size class `modal lg`. */
+.lgd { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
 .lg-pending { background: #E0A23C; } .lg-confirmed { background: #4A7FB0; } .lg-arrived { background: #7C5FB5; } .lg-in_progress { background: #25938F; } .lg-completed { background: #3A946D; } .lg-off { background: #B3AA9E; }
 .cal-headwrap { overflow: hidden; background: #fff; border-bottom: 1px solid var(--line); }
 .cal-headrow { display: flex; }

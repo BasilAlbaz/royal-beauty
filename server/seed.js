@@ -1,10 +1,18 @@
 // ROYAL BEAUTY — Demo data seeder (idempotent only when DB is empty; `--force` resets)
 import { resetSchema, initSchema, run, get, all, tx, writeSetting, DEFAULT_SETTINGS, openRegisterSession } from './db.js';
+import { CONFIG } from './config.js';
 import { hashPassword } from './auth.js';
 import {
   nowLocal, todayLocal, addDays, addMin, weekdayIdx, minutesOf, minutesToHm, round2, parseDT, fmtDT
 } from './util.js';
 import { nextInvoiceNo, nextPaymentNo, nextCustomerCode } from './logic/numbers.js';
+import {
+  periodRange, shiftOn, computeLateMinutes, revenueFor, createRun, approveRun, payRun
+} from './logic/payroll.js';
+import {
+  createSupplier, createOrder, sendOrder, receiveOrder, createDirectInvoice, invoiceDetail, recordSupplierPayment, createInvoiceReturn
+} from './logic/procurement.js';
+import { allocateServiceResources } from './logic/resources.js';
 
 let _seed = 987654321;
 const rnd = () => { _seed = (_seed * 1664525 + 1013904223) >>> 0; return _seed / 4294967296; };
@@ -19,6 +27,7 @@ function shuffle(arr) {
 const pad4 = (n) => String(n).padStart(4, '0');
 
 export function seedAll() {
+  if (CONFIG.production) throw new Error('Demo seeding is disabled in production.');
   const today = todayLocal();
   const now = nowLocal();
   const settings = { ...DEFAULT_SETTINGS };
@@ -27,12 +36,12 @@ export function seedAll() {
   tx(() => {
     // ---------- Employees ----------
     const EMP_DEFS = [
-      { key: 'mona', code: 'EMP-001', full_name: 'موظفة تجريبية 01', title: 'كبيرة أخصائيات الشعر', phone: '00000000001', color: '#C6A15B', ct: 'percent', cv: 20, salary: 0, shift: ['10:00', '18:00'], user: 'mona' },
-      { key: 'nour', code: 'EMP-002', full_name: 'موظفة تجريبية 02', title: 'أخصائية بشرة وليزر', phone: '00000000002', color: '#8C6A8E', ct: 'percent', cv: 25, salary: 0, shift: ['11:00', '19:00'], user: 'nour' },
-      { key: 'rana', code: 'EMP-003', full_name: 'موظفة تجريبية 03', title: 'أخصائية شعر', phone: '00000000003', color: '#7C8E6A', ct: 'percent', cv: 18, salary: 0, shift: ['14:00', '22:00'], user: 'rana' },
-      { key: 'salma', code: 'EMP-004', full_name: 'موظفة تجريبية 04', title: 'أخصائية أظافر', phone: '00000000004', color: '#B0765A', ct: 'percent', cv: 15, salary: 0, shift: ['12:00', '20:00'], user: 'salma' },
-      { key: 'yasmin', code: 'EMP-005', full_name: 'موظفة تجريبية 05', title: 'أخصائية مكياج ورمـوش', phone: '00000000005', color: '#A85C6A', ct: 'percent', cv: 25, salary: 0, shift: ['12:00', '20:00'], user: 'yasmin' },
-      { key: 'dina', code: 'EMP-006', full_name: 'موظفة تجريبية 06', title: 'أخصائية إزالة شعر وسبا', phone: '00000000006', color: '#6F8A9E', ct: 'percent', cv: 20, salary: 0, shift: ['10:00', '18:00'], user: 'dina' }
+      { key: 'mona', code: 'EMP-001', full_name: 'موظفة تجريبية 01', title: 'كبيرة أخصائيات الشعر', phone: '00000000001', color: '#C6A15B', ct: 'percent', cv: 20, salary: 8000, shift: ['10:00', '18:00'], user: 'mona' },
+      { key: 'nour', code: 'EMP-002', full_name: 'موظفة تجريبية 02', title: 'أخصائية بشرة وليزر', phone: '00000000002', color: '#8C6A8E', ct: 'percent', cv: 25, salary: 7500, shift: ['11:00', '19:00'], user: 'nour' },
+      { key: 'rana', code: 'EMP-003', full_name: 'موظفة تجريبية 03', title: 'أخصائية شعر', phone: '00000000003', color: '#7C8E6A', ct: 'percent', cv: 18, salary: 6500, shift: ['14:00', '22:00'], user: 'rana' },
+      { key: 'salma', code: 'EMP-004', full_name: 'موظفة تجريبية 04', title: 'أخصائية أظافر', phone: '00000000004', color: '#B0765A', ct: 'percent', cv: 15, salary: 6000, shift: ['12:00', '20:00'], user: 'salma' },
+      { key: 'yasmin', code: 'EMP-005', full_name: 'موظفة تجريبية 05', title: 'أخصائية مكياج ورمـوش', phone: '00000000005', color: '#A85C6A', ct: 'percent', cv: 25, salary: 6500, shift: ['12:00', '20:00'], user: 'yasmin' },
+      { key: 'dina', code: 'EMP-006', full_name: 'موظفة تجريبية 06', title: 'أخصائية إزالة شعر وسبا', phone: '00000000006', color: '#6F8A9E', ct: 'percent', cv: 20, salary: 6000, shift: ['10:00', '18:00'], user: 'dina' }
     ];
     const emp = {};
     for (const d of EMP_DEFS) {
@@ -56,7 +65,7 @@ export function seedAll() {
     const managerId = mkUser('manager', 'مديرة تجريبية', 'manager');
     const receptionId = mkUser('reception', 'استقبال تجريبي', 'receptionist');
     const accountantId = mkUser('accountant', 'محاسبة تجريبية', 'accountant');
-    mkUser('inventory', 'مخزون تجريبي', 'inventory');
+    const inventoryUserId = mkUser('inventory', 'مخزون تجريبي', 'inventory');
     for (const d of EMP_DEFS) mkUser(d.user, d.full_name, 'specialist', d.key);
 
     // ---------- Categories ----------
@@ -99,8 +108,8 @@ export function seedAll() {
         sku, barcode, name, kind, category, unit, cost, sale, stock, reorder, expiry, addDays(today, -65)
       );
       prod[key] = { id: r.id, key, name, kind, price: sale, cost, stock };
-      run("INSERT INTO stock_movements(product_id, type, qty, unit_cost, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?,?)",
-        r.id, 'opening', stock, cost, 'OPENING', 'رصيد افتتاحي', ownerId, addDays(today, -60) + 'T09:00:00');
+      run("INSERT INTO stock_movements(product_id, type, qty, unit_cost, cost_snapshot, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        r.id, 'opening', stock, cost, cost, 'OPENING', 'رصيد افتتاحي', ownerId, addDays(today, -60) + 'T09:00:00');
     }
 
     // ---------- Services ----------
@@ -113,7 +122,7 @@ export function seedAll() {
       ['keratin', 'الشعر', 'بروتين وكيراتين', 'فرد وعلاج الكيراتين لمدة تدوم أشهر', 180, 15, 2800, ['mona', 'rana'], [['keratinKit', 1]]],
       ['cleanup', 'البشرة', 'تنظيف بشرة عميق', 'تنظيف عميق مع ماسك مهدئ', 60, 10, 650, ['nour'], [['cleanser', 1]]],
       ['goldMask', 'البشرة', 'ماسك الذهب الملكي', 'ماسك ذهبي منعش ومضيء للبشرة', 45, 5, 500, ['nour'], [['cleanser', 0.5]]],
-      ['dermaPen', 'البشرة', 'ديرما بن', 'جلسة تجديد البشرة بالإبر الدقيقة', 90, 15, 1300, ['nour'], []],
+      ['dermaPen', 'البشرة', 'ليزر فراكشنال', 'جلسة ليزر فراكشنال لتجديد البشرة وتقليل المسام', 90, 15, 1300, ['nour'], []],
       ['meso', 'البشرة', 'ميزوثيرابي للوجه', 'نضارة وترطيب عميق بفيتامينات مركزة', 60, 10, 1500, ['nour'], [['mesoAmpoule', 1]]],
       ['manicure', 'الأظافر', 'مانيكير كلاسيك', 'عناية كاملة بالأظافر والجلد المحيط', 45, 5, 250, ['salma'], []],
       ['gelMani', 'الأظافر', 'مانيكير جيل', 'مانيكير جيل طويل الأمد بألوان فاخرة', 75, 10, 500, ['salma'], []],
@@ -146,6 +155,19 @@ export function seedAll() {
         svcEmployees[r.id].push(emp[ek].id);
       }
       for (const [pk, qty] of cons) run('INSERT INTO service_consumables(service_id, product_id, qty) VALUES(?,?,?)', r.id, prod[pk].id, qty);
+    }
+
+    // ---------- Rooms, equipment & resource requirements ----------
+    const roomGroupId = run("INSERT INTO resource_groups(name,kind,created_at) VALUES('غرف التجميل','room',?)", now).id;
+    for (let i=1;i<=8;i++) run('INSERT INTO resources(group_id,code,name,created_at) VALUES(?,?,?,?)',roomGroupId,`RM-${String(i).padStart(2,'0')}`,`غرفة تجميل ${i}`,now);
+    const nailGroupId = run("INSERT INTO resource_groups(name,kind,created_at) VALUES('محطات الأظافر','station',?)", now).id;
+    for (let i=1;i<=4;i++) run('INSERT INTO resources(group_id,code,name,created_at) VALUES(?,?,?,?)',nailGroupId,`NAIL-${String(i).padStart(2,'0')}`,`محطة أظافر ${i}`,now);
+    const laserGroupId = run("INSERT INTO resource_groups(name,kind,created_at) VALUES('أجهزة الليزر','device',?)", now).id;
+    for (let i=1;i<=2;i++) run('INSERT INTO resources(group_id,code,name,created_at) VALUES(?,?,?,?)',laserGroupId,`LASER-${String(i).padStart(2,'0')}`,`جهاز ليزر ${i}`,now);
+    for (const s of Object.values(svc)) {
+      run('INSERT INTO service_resource_requirements(service_id,group_id,quantity) VALUES(?,?,1)',s.id,roomGroupId);
+      if (s.cat === 'الأظافر') run('INSERT INTO service_resource_requirements(service_id,group_id,quantity) VALUES(?,?,1)',s.id,nailGroupId);
+      if (/ليزر/i.test(s.name)) run('INSERT INTO service_resource_requirements(service_id,group_id,quantity) VALUES(?,?,1)',s.id,laserGroupId);
     }
 
     // ---------- Packages ----------
@@ -241,9 +263,9 @@ export function seedAll() {
     const rec = (custObj, empId) => ({ id: empId, full_name: EMP_DEFS.find((d) => emp[d.key].id === empId).full_name, commission_type: EMP_DEFS.find((d) => emp[d.key].id === empId).ct, commission_value: EMP_DEFS.find((d) => emp[d.key].id === empId).cv });
     const commission = (empObj, basis, qty = 1) => empObj.commission_type === 'percent' ? round2(basis * empObj.commission_value / 100) : empObj.commission_type === 'fixed' ? round2(empObj.commission_value * qty) : 0;
 
-    const insertMovement = (productId, type, qty, reference, notes, userId, createdAt, unitCost = null) => {
-      run('INSERT INTO stock_movements(product_id, type, qty, unit_cost, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?,?)',
-        productId, type, qty, unitCost, reference, notes, userId, createdAt);
+    const insertMovement = (productId, type, qty, reference, notes, userId, createdAt, unitCost = null, costSnapshot = null) => {
+      run('INSERT INTO stock_movements(product_id, type, qty, unit_cost, cost_snapshot, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+        productId, type, qty, unitCost, costSnapshot, reference, notes, userId, createdAt);
       run('UPDATE products SET stock_qty = ROUND(stock_qty + ?, 3) WHERE id = ?', qty, productId);
     };
     const productById = {};
@@ -322,9 +344,9 @@ export function seedAll() {
             l.employee_id, invId, itemId, l.commission_amount, `فاتورة ${number} — ${l.name}`, createdAt);
           if (l.redeemRow) useRedemption(l.redeemRow.id, l.redeemRow.customer_package_id);
           const recipe = all('SELECT product_id, qty FROM service_consumables WHERE service_id = ?', l.ref_id);
-          for (const rr of recipe) insertMovement(rr.product_id, 'service_consumption', -round2(rr.qty * l.qty), number, `استهلاك خدمة ${l.name}`, receptionId, createdAt);
+          for (const rr of recipe) insertMovement(rr.product_id, 'service_consumption', -round2(rr.qty * l.qty), number, `استهلاك خدمة ${l.name}`, receptionId, createdAt, null, round2(Number(productById[rr.product_id]?.cost || 0)));
         } else if (l.item_type === 'product') {
-          insertMovement(l.ref_id, 'sale', -l.qty, number, `بيع بالفاتورة ${number}`, receptionId, createdAt);
+          insertMovement(l.ref_id, 'sale', -l.qty, number, `بيع بالفاتورة ${number}`, receptionId, createdAt, null, round2(Number(l.cost_snapshot || 0)));
         } else if (l.item_type === 'package') {
           const cp = run('INSERT INTO customer_packages(customer_id, package_id, name, price_paid, purchased_at, expires_at, invoice_id, status, created_at) VALUES(?,?,?,?,?,?,?,?,?)',
             customerId, l.pkg.id, l.pkg.name, l.net_total, createdAt, addDays(createdAt, l.pkg.validity), invId, 'active', createdAt);
@@ -399,17 +421,21 @@ export function seedAll() {
       const start = chain[0].start, end = chain[chain.length - 1].end;
       const cancelledAt = (status === 'cancelled' || status === 'no_show') ? addMin(end, 30) : null;
       const reason = status === 'cancelled' ? pick(['ظروف طارئة للعميلة', 'تأجيل الموعد بناءً على طلب العميلة', 'عدم تأكيد الحجز', 'خطأ في الإدخال']) : status === 'no_show' ? 'لم تحضر العميلة في الموعد' : null;
+      const isOnlinePending = status === 'pending' && source === 'online';
+      const holdExpires = isOnlinePending ? addMin(now, Number(settings.online_hold_minutes || 60)) : null;
+      const createdBy = source === 'online' ? null : receptionId;
       const apptId = run(
-        `INSERT INTO appointments(code, customer_id, start_at, end_at, status, source, notes, created_by, created_at, updated_at, cancelled_reason, cancelled_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-        finalCode, custObj.id, start, end, status, source, '', receptionId, createdAt, createdAt, reason, cancelledAt
+        `INSERT INTO appointments(code, customer_id, start_at, end_at, status, source, notes, created_by, created_at, updated_at, cancelled_reason, cancelled_at, hold_expires_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        finalCode, custObj.id, start, end, status, source, '', createdBy, createdAt, createdAt, reason, cancelledAt, holdExpires
       ).id;
       for (const it of chain) {
         run(`INSERT INTO appointment_items(appointment_id, service_id, employee_id, start_at, end_at, block_end, duration_min, buffer_min, price)
              VALUES(?,?,?,?,?,?,?,?,?)`, apptId, it.svc.id, it.empId, it.start, it.end, it.blockEnd, it.svc.dur, it.svc.buf, it.svc.price);
         reserve(it.empId, custObj.id, it.start, it.blockEnd, status);
       }
-      run('INSERT INTO appointment_history(appointment_id, action, details, user_id, created_at) VALUES(?,?,?,?,?)', apptId, 'created', 'إنشاء الحجز', receptionId, createdAt);
+      run('INSERT INTO appointment_history(appointment_id, action, details, user_id, created_at) VALUES(?,?,?,?,?)', apptId, 'created',
+        isOnlinePending ? 'طلب حجز إلكتروني من الصفحة العامة' : source === 'online' ? 'حجز إلكتروني مؤكد' : 'إنشاء الحجز', createdBy, createdAt);
       if (status === 'cancelled' || status === 'no_show') {
         run('INSERT INTO appointment_history(appointment_id, action, details, user_id, created_at) VALUES(?,?,?,?,?)', apptId, status, reason, receptionId, cancelledAt);
       } else if (status === 'completed') {
@@ -588,11 +614,218 @@ export function seedAll() {
       }
     }
 
+    // ---------- HR & Payroll demo data ----------
+    const prevPeriodDate = addDays(`${today.slice(0, 8)}01`, -1);
+    const prevPeriod = prevPeriodDate.slice(0, 7);
+    const curPeriod = today.slice(0, 7);
+    const yesterday = addDays(today, -1);
+
+    function seedAttendance(period) {
+      const { from, to } = periodRange(period);
+      const end = to < yesterday ? to : yesterday;
+      for (const d of EMP_DEFS) {
+        const employeeId = emp[d.key].id;
+        for (let date = from; date <= end; date = addDays(date, 1)) {
+          const sh = shiftOn(employeeId, date);
+          if (!sh) continue;
+          const r = rnd();
+          let status = 'present', check_in = null, check_out = null, late = 0, notes = '';
+          if (r < 0.88) {
+            check_in = minutesToHm(minutesOf(sh.start_time) - ri(0, 8));
+            check_out = minutesToHm(minutesOf(sh.end_time) + ri(0, 12));
+          } else if (r < 0.94) {
+            check_in = minutesToHm(minutesOf(sh.start_time) + ri(1, 35));
+            check_out = minutesToHm(minutesOf(sh.end_time) + ri(0, 15));
+            late = computeLateMinutes(employeeId, date, check_in);
+            status = late > 0 ? 'late' : 'present';
+          } else if (r < 0.97) {
+            status = 'absent'; notes = 'غياب بدون إذن';
+          } else {
+            status = 'leave'; notes = 'إجازة مدفوعة معتمدة';
+          }
+          run('INSERT INTO attendance(employee_id, work_date, check_in, check_out, status, late_minutes, notes, recorded_by, created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+            employeeId, date, check_in, check_out, status, late, notes, managerId, `${date}T${check_out || sh.end_time}:00`);
+        }
+      }
+    }
+    seedAttendance(prevPeriod);
+    seedAttendance(curPeriod); // up to yesterday — today's board stays open for live clock-in
+
+    const isWorkingDate = (employeeId, d) => !!shiftOn(employeeId, d);
+    const nextWorkingDate = (employeeId, fromDate) => {
+      let d = fromDate;
+      for (let i = 0; i < 14 && !isWorkingDate(employeeId, d); i++) d = addDays(d, 1);
+      return d;
+    };
+    const prevWorkingDate = (employeeId, fromDate) => {
+      let d = fromDate;
+      for (let i = 0; i < 14 && !isWorkingDate(employeeId, d); i++) d = addDays(d, -1);
+      return d;
+    };
+    const addLeave = (key, leave_type, start_date, end_date, days, reason, status, reviewNote = '') => run(
+      'INSERT INTO leave_requests(employee_id, leave_type, start_date, end_date, days, reason, status, reviewed_by, reviewed_at, review_note, created_by, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      emp[key].id, leave_type, start_date, end_date, days, reason, status,
+      status === 'pending' ? null : managerId, status === 'pending' ? null : now, reviewNote, managerId, now
+    );
+
+    // Approved annual leave (past) — remove that day's attendance row so the board shows the leave overlay.
+    const nourLeaveDate = prevWorkingDate(emp.nour.id, addDays(today, -3));
+    addLeave('nour', 'annual', nourLeaveDate, nourLeaveDate, 1, 'ظرف عائلي', 'approved', 'تمت الموافقة');
+    run('DELETE FROM attendance WHERE employee_id = ? AND work_date = ?', emp.nour.id, nourLeaveDate);
+
+    // Pending annual leave request (upcoming, 2 working days)
+    const salmaLeaveStart = nextWorkingDate(emp.salma.id, addDays(today, 1));
+    const salmaLeaveEnd = nextWorkingDate(emp.salma.id, addDays(salmaLeaveStart, 1));
+    addLeave('salma', 'annual', salmaLeaveStart, salmaLeaveEnd, 2, 'سفر عائلي قصير', 'pending');
+
+    // Rejected sick leave (past)
+    const ranaLeaveDate = prevWorkingDate(emp.rana.id, addDays(today, -9));
+    addLeave('rana', 'sick', ranaLeaveDate, ranaLeaveDate, 1, 'وعكة صحية', 'rejected', 'لم يتم تقديم تقرير طبي');
+
+    // Monthly targets for the previous and current periods
+    const TARGET_FACTORS = { mona: 0.9, nour: 0.95, rana: 1.0, salma: 1.05, yasmin: 0.9, dina: 1.0 };
+    const TARGET_RATES = { mona: 5, nour: 5, rana: 4, salma: 4, yasmin: 5, dina: 4 };
+    for (const d of EMP_DEFS) {
+      const eid = emp[d.key].id;
+      const prevRev = revenueFor(eid, prevPeriod);
+      const prevTarget = Math.max(4000, Math.round((prevRev * TARGET_FACTORS[d.key]) / 1000) * 1000);
+      const curTarget = Math.max(4000, Math.round((prevRev * 1.02) / 1000) * 1000);
+      run('INSERT INTO employee_targets(employee_id, period, target_amount, bonus_rate, created_by, created_at) VALUES(?,?,?,?,?,?)', eid, prevPeriod, prevTarget, TARGET_RATES[d.key], managerId, now);
+      run('INSERT INTO employee_targets(employee_id, period, target_amount, bonus_rate, created_by, created_at) VALUES(?,?,?,?,?,?)', eid, curPeriod, curTarget, TARGET_RATES[d.key], managerId, now);
+    }
+
+    // Pending adjustments for the current period (applied when the current payroll run is paid)
+    const addAdjustment = (key, kind, amount, reason) => run(
+      "INSERT INTO payroll_adjustments(employee_id, period, kind, amount, reason, status, created_by, created_at) VALUES(?,?,?,?,?,'pending',?,?)",
+      emp[key].id, curPeriod, kind, amount, reason, managerId, now
+    );
+    addAdjustment('mona', 'bonus', 500, 'مكافأة الالتزام والانضباط');
+    addAdjustment('rana', 'advance', 1000, 'سلفة شخصية تُخصم من راتب الشهر');
+    addAdjustment('salma', 'deduction', 200, 'تأخير متكرر عن موعد بدء الشيفت');
+    addAdjustment('nour', 'bonus', 300, 'مكافأة تحقيق أعلى تقييم عميلات');
+
+    // Previous month payroll: approved, paid by bank transfer, and recorded as an expense dated in that month.
+    const prevRunId = createRun(prevPeriod, `مسير رواتب ${prevPeriod} — بيانات تجريبية`, accountantId);
+    approveRun(prevRunId, managerId);
+    payRun(prevRunId, { method: 'transfer', userId: accountantId, at: `${prevPeriodDate}T18:00:00` });
+    // Backdate the draft creation / approval timestamps to the same working day as the payment so the demo history reads naturally.
+    run('UPDATE payroll_runs SET created_at = ?, approved_at = ? WHERE id = ?', `${prevPeriodDate}T09:00:00`, `${prevPeriodDate}T10:30:00`, prevRunId);
+
+    // ---------- Suppliers & Procurement demo data ----------
+    // Purchase payments in the demo are all bank transfers so they never touch the seeded cash-register sessions.
+    const dAgo = (n) => addDays(today, -n);
+    const SUPPLIER_DEFS = [
+      { key: 'alnoor', back: 90, body: { name: 'شركة النور لمستحضرات التجميل', contact_name: 'أ. هالة منصور', phone: '01001234567', email: 'sales@alnoor-beauty.com', category: 'مستحضرات تجميل', payment_terms: 15, tax_number: '310-482-771', address: '٧ شارع طلعت حرب، وسط البلد، القاهرة', opening_balance: 0, notes: 'المورد الرئيسي للعناية بالبشرة والمكياج.' } },
+      { key: 'malika', back: 120, body: { name: 'مؤسسة الملكة لمستلزمات الصالونات', contact_name: 'أ. سامي عادل', phone: '01112345678', email: 'orders@almalika-supplies.com', category: 'مستلزمات تشغيل', payment_terms: 30, tax_number: '512-903-118', address: '١٢ شارع جامعة الدول العربية، المهندسين، الجيزة', opening_balance: 1500, notes: 'رصيد مستحق من تعاملات الربع السابق.' } },
+      { key: 'keratin', back: 100, body: { name: 'بيت الكيراتين للاستيراد', contact_name: 'أ. مروان فؤاد', phone: '01223456789', email: 'marwan@keratin-house.com', category: 'عناية بالشعر', payment_terms: 7, tax_number: '204-771-650', address: '٤٥ شارع الجمهورية، الإسكندرية', opening_balance: 0, notes: 'استيراد كيتات الكيراتين والبروتين — مهلة سداد ٧ أيام.' } },
+      { key: 'royalpack', back: 80, body: { name: 'رويال باك للأدوات والتغليف', contact_name: 'أ. نهى سمير', phone: '01555667788', email: 'info@royalpack-eg.com', category: 'أدوات وتغليف', payment_terms: 0, tax_number: '788-340-225', address: 'المنطقة الصناعية، مدينة ٦ أكتوبر، الجيزة', opening_balance: 0, notes: 'أدوات وفرش وأكياس تغليف — الدفع عند الاستلام.' } }
+    ];
+    const sup = {};
+    for (const def of SUPPLIER_DEFS) {
+      const created = createSupplier(def.body, managerId);
+      run('UPDATE suppliers SET created_at = ? WHERE id = ?', `${dAgo(def.back)}T09:00:00`, created.id);
+      sup[def.key] = { id: created.id, code: created.code };
+    }
+    const orderItemIds = (orderId) => all('SELECT id FROM purchase_order_items WHERE order_id = ? ORDER BY id', orderId).map((r) => r.id);
+    const backdateOrder = (orderId, orderDate, orderedOn = orderDate) =>
+      run('UPDATE purchase_orders SET created_at = ?, ordered_at = ? WHERE id = ?', `${orderDate}T09:20:00`, orderedOn ? `${orderedOn}T10:05:00` : null, orderId);
+    const backdateInvoice = (invoiceId, number, invoiceDate) => {
+      run('UPDATE purchase_invoices SET created_at = ? WHERE id = ?', `${invoiceDate}T12:00:00`, invoiceId);
+      run('UPDATE stock_movements SET created_at = ? WHERE reference = ?', `${invoiceDate}T12:00:00`, number);
+    };
+    const backdatePayment = (paid, payDate) => {
+      run('UPDATE supplier_payments SET created_at = ? WHERE id = ?', `${payDate}T13:00:00`, paid.id);
+      run('UPDATE expenses SET created_at = ? WHERE id = ?', `${payDate}T13:00:00`, paid.expense_id);
+    };
+
+    // (1) Fully received order from بيت الكيراتين, partially paid and now overdue → overdue payable.
+    const po1 = createOrder({
+      supplier_id: sup.keratin.id, order_date: dAgo(14), expected_date: dAgo(7), notes: 'شحنة كيتات الكيراتين والأكسجين — فرع الإسكندرية.',
+      items: [{ product_id: prod.keratinKit.id, qty: 10, unit_cost: 390 }, { product_id: prod.developer.id, qty: 40, unit_cost: 24 }]
+    }, managerId);
+    sendOrder(po1.id, managerId);
+    const po1Items = orderItemIds(po1.id);
+    const recv1 = receiveOrder(po1.id, {
+      invoice_date: dAgo(9), supplier_invoice_no: 'BK-2041', discount: 60, notes: 'توريد الشحنة كاملة — خصم تعجيل سداد.',
+      items: [{ order_item_id: po1Items[0], qty: 10, unit_cost: 390, expiry_date: addDays(today, 420) }, { order_item_id: po1Items[1], qty: 40, unit_cost: 24 }]
+    }, accountantId);
+    backdateOrder(po1.id, dAgo(14));
+    backdateInvoice(recv1.invoice_id, recv1.number, dAgo(9));
+    const pay1 = recordSupplierPayment({ supplier_id: sup.keratin.id, invoice_id: recv1.invoice_id, amount: 2000, method: 'transfer', payment_date: dAgo(8), reference: 'TRF-88210', notes: 'دفعة أولى من قيمة الشحنة' }, accountantId);
+    backdatePayment(pay1, dAgo(8));
+
+    // (2) Partially received order from شركة النور (lip gloss still pending — available for a live receipt in the demo).
+    const po2 = createOrder({
+      supplier_id: sup.alnoor.id, order_date: dAgo(6), expected_date: dAgo(2), notes: 'توريد كريمات وواقي شمس وملمع شفايف.',
+      items: [{ product_id: prod.dayCream.id, qty: 18, unit_cost: 225 }, { product_id: prod.sunscreen.id, qty: 20, unit_cost: 255 }, { product_id: prod.lipGloss.id, qty: 24, unit_cost: 95 }]
+    }, managerId);
+    sendOrder(po2.id, managerId);
+    const po2Items = orderItemIds(po2.id);
+    const recv2 = receiveOrder(po2.id, {
+      invoice_date: dAgo(3), supplier_invoice_no: 'N-8891', notes: 'استلام جزئي — ملمع الشفايف لم يصل بعد.',
+      items: [{ order_item_id: po2Items[0], qty: 18, unit_cost: 225, expiry_date: addDays(today, 300) }, { order_item_id: po2Items[1], qty: 20, unit_cost: 255, expiry_date: addDays(today, 365) }, { order_item_id: po2Items[2], qty: 0 }]
+    }, accountantId);
+    backdateOrder(po2.id, dAgo(6));
+    backdateInvoice(recv2.invoice_id, recv2.number, dAgo(3));
+
+    // (3) Fully received & fully paid order from رويال باك.
+    const po3 = createOrder({
+      supplier_id: sup.royalpack.id, order_date: dAgo(20), expected_date: dAgo(18), notes: 'فرش وطلاء أظافر — الدفع عند الاستلام.',
+      items: [{ product_id: prod.hairBrush.id, qty: 20, unit_cost: 165 }, { product_id: prod.nailPolish.id, qty: 50, unit_cost: 66 }]
+    }, managerId);
+    sendOrder(po3.id, managerId);
+    const po3Items = orderItemIds(po3.id);
+    const recv3 = receiveOrder(po3.id, {
+      invoice_date: dAgo(18), supplier_invoice_no: 'RB-112', discount: 100, notes: 'استلام كامل — خصم على إجمالي الفاتورة.',
+      items: [{ order_item_id: po3Items[0], qty: 20, unit_cost: 165 }, { order_item_id: po3Items[1], qty: 50, unit_cost: 66 }]
+    }, accountantId);
+    backdateOrder(po3.id, dAgo(20));
+    backdateInvoice(recv3.invoice_id, recv3.number, dAgo(18));
+    const pay3 = recordSupplierPayment({ supplier_id: sup.royalpack.id, invoice_id: recv3.invoice_id, amount: 6500, method: 'transfer', payment_date: dAgo(17), reference: 'TRF-88004', notes: 'سداد كامل قيمة الفاتورة' }, accountantId);
+    backdatePayment(pay3, dAgo(17));
+
+    // (4) Draft order waiting to be reviewed & sent.
+    createOrder({
+      supplier_id: sup.alnoor.id, order_date: today, expected_date: addDays(today, 5), notes: 'أمر شراء مسودة — بانتظار مراجعة المديرة قبل الإرسال.',
+      items: [{ product_id: prod.shampoo.id, qty: 24, unit_cost: 155 }, { product_id: prod.hairMask.id, qty: 12, unit_cost: 175 }]
+    }, inventoryUserId);
+
+    // (5) Direct purchase invoice from مؤسسة الملكة (unpaid, not yet due) + a partial return of damaged wax.
+    const inv5 = createDirectInvoice({
+      supplier_id: sup.malika.id, supplier_invoice_no: 'M-3381', invoice_date: dAgo(12), discount: 74, notes: 'توريد شمع ومقشرات وزيوت مساج — خصم كميات.',
+      items: [{ product_id: prod.wax.id, qty: 24, unit_cost: 82 }, { product_id: prod.bodyScrub.id, qty: 18, unit_cost: 105 }, { product_id: prod.massageOil.id, qty: 12, unit_cost: 118 }]
+    }, accountantId);
+    backdateInvoice(inv5.id, inv5.number, dAgo(12));
+    const waxLine = invoiceDetail(inv5.id).items.find((it) => it.product_id === prod.wax.id);
+    const ret5 = createInvoiceReturn(inv5.id, { return_date: dAgo(8), reason: '٤ عبوات شمع وصلت تالفة من الشحن', items: [{ invoice_item_id: waxLine.id, qty: 4 }] }, accountantId);
+    run('UPDATE purchase_returns SET created_at = ? WHERE id = ?', `${dAgo(8)}T14:00:00`, ret5.id);
+    run('UPDATE stock_movements SET created_at = ? WHERE reference = ?', `${dAgo(8)}T14:00:00`, ret5.number);
+
+    // (6) Older direct invoice from مؤسسة الملكة, partially paid and overdue.
+    const inv6 = createDirectInvoice({
+      supplier_id: sup.malika.id, supplier_invoice_no: 'M-3307', invoice_date: dAgo(40), notes: 'أكريليك وأموبولات ميزوثيرابي.',
+      items: [{ product_id: prod.acrylicPowder.id, qty: 10, unit_cost: 148 }, { product_id: prod.mesoAmpoule.id, qty: 10, unit_cost: 178 }]
+    }, accountantId);
+    backdateInvoice(inv6.id, inv6.number, dAgo(40));
+    const pay6 = recordSupplierPayment({ supplier_id: sup.malika.id, invoice_id: inv6.id, amount: 1000, method: 'transfer', payment_date: dAgo(35), reference: 'TRF-87410', notes: 'دفعة مقدمة' }, accountantId);
+    backdatePayment(pay6, dAgo(35));
+
+    // Preserve concrete room/equipment assignments for seeded visit history and reserve every active booking.
+    const resourceBookings = all(`SELECT ai.id,ai.appointment_id,ai.service_id,ai.start_at,ai.block_end,a.status
+      FROM appointment_items ai JOIN appointments a ON a.id=ai.appointment_id
+      WHERE a.status IN ('pending','confirmed','arrived','in_progress','completed') ORDER BY ai.start_at,ai.id`);
+    for (const it of resourceBookings) {
+      const assigned = allocateServiceResources(it.service_id,it.start_at,it.block_end,it.status==='completed'?it.appointment_id:null);
+      if (assigned === null) throw new Error(`Seed resource collision for appointment item ${it.id}`);
+      for (const resourceId of assigned) run('INSERT INTO appointment_resources(appointment_id,appointment_item_id,resource_id,start_at,block_end) VALUES(?,?,?,?,?)',it.appointment_id,it.id,resourceId,it.start_at,it.block_end);
+    }
+
     run('INSERT INTO audit_logs(user_id, action, entity_type, entity_id, details, created_at) VALUES(?,?,?,?,?,?)', ownerId, 'system.seeded', 'system', null, 'تهيئة بيانات العرض التجريبية', now);
   });
 }
 
 export function ensureSeeded() {
+  if (CONFIG.production) throw new Error('Automatic demo seeding is disabled in production. Use scripts/bootstrap-admin.mjs.');
   initSchema();
   const c = get('SELECT COUNT(*) AS c FROM users');
   if (!c || Number(c.c) === 0) {
@@ -604,10 +837,13 @@ export function ensureSeeded() {
 
 const isCli = process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('server/seed.js');
 if (isCli) {
-  if (process.argv.includes('--force')) {
+  if (CONFIG.production) {
+    console.error('Refusing to run demo seeding in production.');
+    process.exitCode = 1;
+  } else if (process.argv.includes('--force')) {
     resetSchema();
     seedAll();
-    const counts = ['users', 'employees', 'services', 'customers', 'appointments', 'invoices', 'payments', 'products'].map((t) => `${t}=${get(`SELECT COUNT(*) AS c FROM ${t}`).c}`).join(', ');
+    const counts = ['users', 'employees', 'services', 'customers', 'appointments', 'invoices', 'payments', 'products', 'attendance', 'leave_requests', 'payroll_runs'].map((t) => `${t}=${get(`SELECT COUNT(*) AS c FROM ${t}`).c}`).join(', ');
     console.log('ROYAL BEAUTY database seeded →', counts);
   } else {
     const seeded = ensureSeeded();

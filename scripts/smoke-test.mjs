@@ -1,5 +1,6 @@
-// ROYAL BEAUTY — lightweight API smoke test. Usage: node scripts/smoke-test.mjs
-const BASE = process.env.RB_URL || 'http://localhost:4000';
+// Run only through the disposable isolated test harness.
+const BASE = process.env.RB_URL;
+if (!BASE || process.env.RB_ISOLATED_TEST !== '1') throw new Error('Run via npm run test:isolated; this suite uses seeded test data.');
 let token = '';
 let failures = 0;
 

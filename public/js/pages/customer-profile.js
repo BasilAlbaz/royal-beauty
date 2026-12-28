@@ -185,7 +185,7 @@ export async function render(el, ctx) {
     return `<div class="table-wrap"><table class="table">
       <thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الأصناف</th><th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th><th></th></tr></thead>
       <tbody>${invs.map((i) => {
-        const due = Number(i.total || 0) - Number(i.paid_total || 0);
+        const due = Math.max(0, Number(i.total || 0) - Number(i.paid_total || 0) - Number(i.refunded_total || 0));
         return `<tr class="clickable" data-inv="${i.id}">
           <td class="num bold">${esc(i.number)}</td>
           <td class="num">${esc(fmtDate(i.created_at))}</td>

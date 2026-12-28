@@ -12,13 +12,17 @@ import * as posPage from './pages/pos.js';
 import * as customersPage from './pages/customers.js';
 import * as customerProfilePage from './pages/customer-profile.js';
 import * as servicesPage from './pages/services.js';
+import * as resourcesPage from './pages/resources.js';
 import * as employeesPage from './pages/employees.js';
+import * as hrPage from './pages/hr.js';
 import * as inventoryPage from './pages/inventory.js';
+import * as procurementPage from './pages/procurement.js';
 import * as financePage from './pages/finance.js';
 import * as packagesPage from './pages/packages.js';
 import * as reportsPage from './pages/reports.js';
 import * as marketingPage from './pages/marketing.js';
 import * as settingsPage from './pages/settings.js';
+import * as onlinePage from './pages/online.js';
 
 const NAV = [
   { group: 'الرئيسية', items: [
@@ -26,15 +30,19 @@ const NAV = [
   ] },
   { group: 'العمليات', items: [
     { key: 'appointments', path: '/appointments', label: 'الحجوزات', en: 'Royal Calendar', ic: 'calendar', perm: 'appointments.view' },
+    { key: 'online', path: '/online', label: 'الحجز الإلكتروني', en: 'Royal Online', ic: 'globe', perm: 'online.view' },
     { key: 'pos', path: '/pos', label: 'الكاشير', en: 'Royal Checkout', ic: 'card', perm: 'pos.use' },
     { key: 'customers', path: '/customers', label: 'العميلات', en: 'Royal Clients', ic: 'users', perm: 'customers.view' }
   ] },
   { group: 'الفريق والخدمات', items: [
     { key: 'services', path: '/services', label: 'الخدمات', en: 'Royal Services', ic: 'sparkles', perm: 'services.view' },
+    { key: 'resources', path: '/resources', label: 'الغرف والموارد', en: 'Royal Resources', ic: 'grid', perm: 'resources.view' },
     { key: 'employees', path: '/employees', label: 'الفريق', en: 'Royal Team', ic: 'crown', perm: 'employees.view' },
+    { key: 'hr', path: '/hr', label: 'الحضور والرواتب', en: 'Royal HR', ic: 'clock', perm: ['hr.view', 'hr.manage', 'payroll.view', 'payroll.manage', 'hr.self'] },
     { key: 'inventory', path: '/inventory', label: 'المخزون', en: 'Royal Stock', ic: 'box', perm: 'inventory.view' }
   ] },
   { group: 'المال والنمو', items: [
+    { key: 'procurement', path: '/procurement', label: 'الموردون والمشتريات', en: 'Royal Procurement', ic: 'cart', perm: ['suppliers.view', 'procurement.view'] },
     { key: 'finance', path: '/finance', label: 'المالية', en: 'Royal Finance', ic: 'dollar', perm: ['finance.view', 'finance.register'] },
     { key: 'packages', path: '/packages', label: 'الباقات', en: 'Royal Packages', ic: 'package', perm: 'packages.view' },
     { key: 'reports', path: '/reports', label: 'التقارير', en: 'Royal Insights', ic: 'bar-chart', perm: 'reports.view' },
@@ -48,14 +56,18 @@ const NAV = [
 const ROUTES = [
   { re: /^\/dashboard$/, key: 'dashboard', perm: 'dashboard.view', mod: dashboardPage, title: ['لوحة التحكم', 'Royal Overview'] },
   { re: /^\/appointments$/, key: 'appointments', perm: 'appointments.view', mod: appointmentsPage, title: ['الحجوزات', 'Royal Calendar'] },
+  { re: /^\/online$/, key: 'online', perm: 'online.view', mod: onlinePage, title: ['الحجز الإلكتروني', 'Royal Online'] },
   { re: /^\/appointments\/new$/, key: 'appointments-new', nav: 'appointments', perm: 'appointments.manage', mod: newApptPage, title: ['حجز جديد', 'New Appointment'] },
   { re: /^\/pos$/, key: 'pos', perm: 'pos.use', mod: posPage, title: ['الكاشير', 'Royal Checkout'] },
   { re: /^\/customers$/, key: 'customers', perm: 'customers.view', mod: customersPage, title: ['العميلات', 'Royal Clients'] },
   { re: /^\/customers\/(\d+)$/, key: 'customer-profile', nav: 'customers', perm: 'customers.view', mod: customerProfilePage, params: ['id'], title: ['ملف العميلة', 'Client Profile'] },
   { re: /^\/services$/, key: 'services', perm: 'services.view', mod: servicesPage, title: ['الخدمات', 'Royal Services'] },
+  { re: /^\/resources$/, key: 'resources', perm: 'resources.view', mod: resourcesPage, title: ['الغرف والموارد', 'Royal Resources'] },
   { re: /^\/employees$/, key: 'employees', perm: 'employees.view', mod: employeesPage, title: ['فريق العمل', 'Royal Team'] },
+  { re: /^\/hr$/, key: 'hr', perm: ['hr.view', 'hr.manage', 'payroll.view', 'payroll.manage', 'hr.self'], mod: hrPage, title: ['الحضور والرواتب', 'Royal HR'] },
   { re: /^\/inventory$/, key: 'inventory', perm: 'inventory.view', mod: inventoryPage, title: ['المخزون', 'Royal Stock'] },
-  { re: /^\/finance$/, key: 'finance', perm: ['finance.view', 'finance.register'], mod: financePage, title: ['المالية والخزنة', 'Royal Finance'] },
+  { re: /^\/procurement$/, key: 'procurement', perm: ['suppliers.view', 'procurement.view'], mod: procurementPage, title: ['الموردون والمشتريات', 'Royal Procurement'] },
+  { re: /^\/finance$/,  key: 'finance', perm: ['finance.view', 'finance.register'], mod: financePage, title: ['المالية والخزنة', 'Royal Finance'] },
   { re: /^\/packages$/, key: 'packages', perm: 'packages.view', mod: packagesPage, title: ['الباقات', 'Royal Packages'] },
   { re: /^\/reports$/, key: 'reports', perm: 'reports.view', mod: reportsPage, title: ['التقارير', 'Royal Insights'] },
   { re: /^\/marketing$/, key: 'marketing', perm: 'marketing.view', mod: marketingPage, title: ['التسويق والولاء', 'Royal Marketing'] },

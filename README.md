@@ -6,6 +6,25 @@ Beauty Center Management System. The application uses Node.js built-in modules a
 
 Requires Node.js 22.5 or later.
 
+### Windows setup
+
+If `node` or `npm` is not recognized, double-click **`install-node-windows.bat`** in the project folder. It installs the official Node.js LTS package (`OpenJS.NodeJS.LTS`) through Windows Package Manager (`winget`); Windows may show its normal UAC confirmation. This installs Node.js on the computer, not inside this project. If `winget` is unavailable or the install fails, the script opens the official download page at https://nodejs.org/en/download; choose the LTS installer there.
+
+When installation finishes, close and reopen PowerShell so Windows can refresh `PATH`, then verify:
+
+```powershell
+node --version
+npm --version
+```
+
+Open PowerShell in the project folder and start the application:
+
+```powershell
+npm start
+```
+
+The project uses Node.js built-in modules and SQLite and does not require installing npm dependencies. The installer does not start the application automatically.
+
 ```sh
 npm start
 ```
@@ -16,13 +35,75 @@ The optional `npm run seed` command force-resets the local database. Do not run 
 
 ## Demo access
 
-New demo databases use the `owner` account with password `royal123`. This is a public demo credential; do not use it for a real deployment. Change or disable demo users before exposing the application to a network.
+New demo databases use the `owner` account with password `royal123`. Other seeded accounts (same password, for local demos only): `manager`, `reception`, `accountant`, `inventory`, and the specialists `mona`, `nour`, `rana`, `salma`, `yasmin`, `dina` (linked to employee files, so they can use the self-service HR screen). This is a public demo credential; do not use it for a real deployment. Change or disable demo users before exposing the application to a network.
+
+## HR & Payroll (Royal HR)
+
+The HR module lives at `#/hr` (sidebar: الحضور والرواتب) and is available in Arabic RTL on desktop, tablet and mobile.
+
+- **Attendance** — daily board by employee (shift, check-in/out, lateness in minutes, status, notes), late detection from the employee's shift plus a configurable grace period, manual recording/correction by HR management, monthly summary with estimated absence deduction, and CSV export. Specialists clock in/out themselves with server time (`#/hr` → «حضوري وراتبي»).
+- **Leaves** — requests (annual, sick, unpaid, other) counted only on the employee's scheduled working days; overlap and past-date rules for self-service; approve/reject with a review note; cancel rules (employees cannot cancel an approved leave that already started). Unpaid leave days are deducted in payroll.
+- **Targets & bonuses** — a monthly service-revenue target and bonus rate per employee; revenue and commissions are derived from completed service lines and the commission ledger. Hitting 100% of the target automatically adds `target × rate%` to the month's payroll as a bonus.
+- **Adjustments** — bonuses, deductions and advances per month with a mandatory reason. Pending items are pulled into the month's draft run; they lock once the run is approved and are marked applied when it is paid.
+- **Payroll runs** — one run per month with a strict lifecycle: **draft** (recalculated automatically from attendance, targets, commissions and adjustments) → **approved** (locks the month) → **paid** (records a «رواتب وأجور» expense in the cash register; cash payment requires an open register, other methods are recorded without touching the drawer). Drafts can be refreshed or deleted; approved runs can be reverted to draft before payment. Each employee has a printable payslip, and the whole run can be printed or exported to CSV.
+- **Permissions** — owner and manager: full access including approval and payment. Accountant: view attendance/leaves/targets, manage adjustments and prepare/refresh/delete draft runs (no approval, payment or attendance edits). Specialist: self-service only (own clock, target, payslips, leave requests). Receptionist and inventory: no access.
+- **Settings** — late grace minutes (0–120, default 10) and monthly work days used for absence deduction (20–31, default 30) are editable in Settings → الحضور والرواتب. Schema is managed by the versioned migration `002_hr_payroll`.
+- **Demo data** — attendance for the previous and current month, three leave requests, monthly targets, four pending adjustments for the current month, and one previous-month payroll run that is already paid (expense dated at the end of that month). The current month has no run yet, so you can create one, review it, approve it and pay it.
+
+## Suppliers & Procurement (Royal Procurement)
+
+The procurement workspace is available at `#/procurement` (sidebar: الموردون والمشتريات), RTL-first and responsive.
+
+- **Suppliers** — directory, categories, contacts, payment terms, opening balances, active/inactive controls, statement ledger, and CSV export.
+- **Purchase orders** — draft/edit, send, cancel with reason, partial or full receiving, supplier invoice creation, stock/cost/expiry updates, and printable PO.
+- **Purchase invoices** — direct invoices or receipt-linked invoices, discounts/tax, due dates, supplier invoice references, returns with stock reversal, safe voiding, and printable invoices.
+- **Payments & reports** — invoice-linked or on-account settlement; cash payments require an open register and post an expense, while transfer/card/wallet do not affect drawer cash. Includes overdue/open payables, aging, six-month trend, supplier/product breakdowns, statement, and CSV.
+- **Permissions** — owner/manager: full access; accountant: view/manage procurement and supplier payments; inventory: suppliers, orders, receipts, invoices and returns without payment authority; reception/specialists: no access.
+- **API** — `/api/suppliers`, `/api/procurement/overview`, `/api/procurement/orders`, `/api/procurement/invoices`, `/api/procurement/payments`, and `/api/procurement/report`. Schema is versioned by migration `003_suppliers_procurement`.
+
+## Rooms, Equipment & Resources (Royal Resources)
+
+The resources workspace lives at `#/resources` (sidebar: الغرف والموارد), RTL-first and responsive, and is the real capacity layer behind every booking.
+
+- **Overview** — resource groups (rooms, devices, chairs, stations, other) with live status per resource (available / busy now / under maintenance / inactive), current booking or downtime details, today's bookings, monthly utilization bar and quick actions to add groups, resources or maintenance.
+- **Service requirements** — each service can require one or more resource groups and an integer quantity (1–10) per group, e.g. a manicure needs a room + a nail station. Saving re-allocates concrete resources for every active booking of that service; if any booking cannot be covered the whole change is rolled back with `409`.
+- **Allocation is capacity-based and enforced server-side** — slots (`GET /api/appointments/slots`) and booking creation / reschedule (`POST /api/appointments`, `/reschedule`) check that enough free active resources exist in every required group for the full `start_at → block_end` window (including buffer). Unavailable resources disappear from slots and direct booking attempts are rejected with `slot_conflict`. Busy statuses are `pending, confirmed, arrived, in_progress`; completed history keeps its recorded resource assignments.
+- **Maintenance & downtime** — scheduled stoppage windows per resource (reason mandatory, cancel with reason). Active downtime blocks availability; overlapping downtime is rejected, and registering downtime over an existing active booking is refused until the booking is rescheduled.
+- **Occupancy & utilization** — resource schedule for a date range (max 62 days) with bookings and downtime, plus a utilization report: available = opening hours on working days minus active downtime overlap; booked = resource booking blocks clipped to opening windows; `utilization_pct = booked / available`. Export to CSV.
+- **Safety guards** — duplicate group names or resource codes are rejected; a resource with upcoming active bookings cannot be deactivated or moved to another group; a group with active resources or active services cannot be deactivated; a service requirement cannot exceed the group's active resource count.
+- **Permissions** — owner/manager: view & manage (`resources.view`, `resources.manage`); receptionist and specialists: view-only (so reception can see real capacity while booking); accountant and inventory: no access.
+- **API** — `/api/resources`, `/api/resources/groups`, `/api/resources/maintenance`, `/api/resources/schedule`, `/api/resources/utilization`, `/api/resources/requirements`, `/api/services/:id/resources`. Schema is versioned by migration `006_rooms_resources`.
+- **Demo data** — groups «غرف التجميل» (8 rooms), «محطات الأظافر» (4 stations) and «أجهزة الليزر» (2 devices). Every service requires a room, nail services also require a nail station, and «ليزر فراكشنال» requires a laser device. Seeded completed and active appointments carry concrete resource assignments.
+
+## Online Booking (Royal Online)
+
+- **Public page** — the standalone Arabic RTL booking wizard is at `/book`. It lists active services, preferred specialists, future working dates and real availability from rooms, devices, specialists and maintenance windows. It uses a 4-step flow (services → date/time → customer details → confirmation) and supports booking management with `/book#manage` using the booking code and Egyptian phone number.
+- **Real availability** — public slots and public booking creation use the same resource-aware service-chain logic as reception appointments. Holding a pending online booking temporarily reserves its specialist, rooms/devices and full service chain; cancelling or expiring the hold releases it immediately.
+- **Reception inbox** — owner, manager and receptionist can open `#/online` to review pending, confirmed and closed requests, confirm or reject with a reason, reschedule, view the appointment drawer, search/filter requests and copy or open the public booking URL.
+- **Settings** — owner/manager can enable/disable public booking and configure hold minutes, minimum notice, advance window, customer cancel/reschedule cutoff, maximum services per request and the Arabic booking policy. Deposit percentage is display-only and never implies an online payment; customers pay in the center.
+- **Safety** — Egyptian phone validation, consent and honeypot fields, signed short-lived form tokens, IP/phone throttling, pending-hold limits, duplicate-overlap blocking and server-side close-time/cutoff enforcement.
+- **API** — public endpoints are `/api/public/booking/*`; reception endpoints are `/api/online/*`. Schema is versioned by migration `007_online_booking`, and hold expiry is checked lazily plus by the server sweeper.
+
+## Financial approvals & period locks
+
+- Expenses above **1,000 EGP** are saved as pending requests and excluded from the P&L and register cash-out until a different owner/manager approves them. The threshold is editable in Settings; `0` means every manual expense requires approval. Auto-posted payroll and supplier-payment expenses remain linked to their approved settlement transaction.
+- Refunds are requests first. Until a different accountant/manager/owner approves, there is no cash payment, stock return, commission reversal, customer-balance change or revenue/tax reversal. A cash refund needs an open register when approved; pending refunds block additional collections/refund requests on that invoice.
+- The owner alone can lock or reopen a financial month. An open-period guard is enforced server-side on financial posting; the system refuses to close a month with pending expense/refund requests. Reopening requires a reason and every decision is audited.
+- Migration `005_financial_controls` adds approval state and period-lock history. Booking-linked invoices retain the service price quoted on the booking; line-level tax and inventory cost snapshots preserve historical reconciliation.
 
 ## Checks
 
 ```sh
 node scripts/check-imports.mjs
 node scripts/layout-test.mjs
+npm run test:production
+npm run test:isolated
 ```
 
-The API smoke and flow tests mutate application data. Run them only against a disposable, isolated database, not a live business database.
+`test:production` and `test:isolated` use temporary databases. The isolated runner covers smoke, accounting/booking regression (dues, booking price/service matching, tax/refund math, cost snapshots, quantities and buffers), financial approvals/period locks, HR/payroll (178 checks), procurement (269 checks), and rooms/resources & capacity allocation (125 checks). Run standalone mutating API scripts only against disposable test data, never a live business database.
+
+## Production deployment
+
+The repository includes a fail-closed production mode, one-time administrator bootstrap, health endpoint, SQLite backup/restore tools, and systemd/Nginx templates. Follow [the Oracle Cloud Always Free VM deployment guide](docs/deployment/oracle-cloud-always-free.md). This is deployment preparation, not a guarantee of free capacity, an SLA, or a completed production launch. Do not expose the service until a domain, verified backup/retention plan, and production security review are in place.
+
+Production does not auto-seed demo users. The `owner / royal123` account is for local demo databases only; production startup rejects demo-seeded databases and that demo password.

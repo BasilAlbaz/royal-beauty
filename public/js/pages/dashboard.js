@@ -118,6 +118,8 @@ function renderDash(body, d, reload) {
         </div>
         <div class="fin-lines">
           <div class="fin-line"><span>صافي المبيعات</span><b class="num">${money(fin.net_sales)}</b></div>
+          <div class="fin-line"><span>الضريبة المحصلة</span><b class="num">${money(fin.tax_collected)}</b></div>
+          <div class="fin-line"><span>الإيراد قبل الضريبة</span><b class="num">${money(fin.revenue_ex_tax)}</b></div>
           ${Number(fin.refunds) > 0 ? `<div class="fin-line"><span>الاستردادات</span><b class="num red-soft-txt">−${money(fin.refunds)}</b></div>` : ''}
           <div class="fin-line"><span>تكلفة الخدمات والمنتجات</span><b class="num">−${money(fin.cogs)}</b></div>
           <div class="fin-line"><span>عمولات الأخصائيات</span><b class="num">−${money(fin.commissions)}</b></div>

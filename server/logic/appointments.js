@@ -5,6 +5,8 @@ import {
   round2, randomCode, overlap, isValidDateStr, fmtDT
 } from '../util.js';
 import { nextPaymentNo } from './numbers.js';
+import { assertPeriodOpen } from './financial-controls.js';
+import { allocateServiceResources } from './resources.js';
 
 export const ACTIVE_STATUSES = ['pending', 'confirmed', 'arrived', 'in_progress'];
 export const STATUS_LABELS = {
@@ -71,26 +73,29 @@ export function computeChain(date, startDT, rawItems, opts = {}) {
     } else {
       candidates = qualified;
     }
-    let chosen = null;
+    let chosen = null, chosenResources = null;
+    const blockEnd = addMin(cursor, dur + buf);
     for (const eid of candidates) {
       const shift = shifts[eid]?.[wd];
       if (!shift && !opts.ignoreShift) continue;
       if (shift && !opts.ignoreShift) {
         const itemStartMin = minutesOf(cursor.slice(11, 16));
         if (itemStartMin < minutesOf(shift.start)) continue;
-        if (itemStartMin + dur > minutesOf(shift.end)) continue;
+        // The specialist is blocked for duration + buffer, so the shift must cover block_end too.
+        if (itemStartMin + dur + buf > minutesOf(shift.end)) continue;
       }
-      const blockEnd = addMin(cursor, dur + buf);
       if (isEmployeeBusy(eid, cursor, blockEnd, opts.excludeAppointmentId || null)) continue;
+      const resourceIds = allocateServiceResources(svc.id, cursor, blockEnd, opts.excludeAppointmentId || null);
+      if (resourceIds === null) continue;
       chosen = eid;
+      chosenResources = resourceIds;
       break;
     }
     if (!chosen) return null;
     const endAt = addMin(cursor, dur);
-    const blockEnd = addMin(cursor, dur + buf);
     out.push({
       service_id: svc.id, employee_id: chosen, start_at: cursor, end_at: endAt, block_end: blockEnd,
-      duration_min: dur, buffer_min: buf, price: round2(svc.price), service_name: svc.name
+      duration_min: dur, buffer_min: buf, price: round2(svc.price), service_name: svc.name, resource_ids: chosenResources || []
     });
     cursor = blockEnd;
   }
@@ -120,7 +125,7 @@ export function getSlots(date, rawItems, opts = {}) {
     if (!chain) continue;
     slots.push({
       start_at: chain.start_at, end_at: chain.end_at, total_price: chain.total_price,
-      items: chain.items.map((it) => ({ service_id: it.service_id, employee_id: it.employee_id, start_at: it.start_at, end_at: it.end_at }))
+      items: chain.items.map((it) => ({ service_id: it.service_id, employee_id: it.employee_id, start_at: it.start_at, end_at: it.end_at, resource_ids: it.resource_ids }))
     });
     if (slots.length >= 96) break;
   }
@@ -185,8 +190,9 @@ export function createAppointment(user, body) {
       if (hasPerm(user, 'appointments.override')) {
         const trial = computeChain(date, startAt, items, { ignoreShift: true });
         if (trial) {
-          const endMin = minutesOf(trial.end_at.slice(11, 16)) + (trial.end_at.slice(0, 10) !== date ? 1441 : 0);
-          const outside = !withinCenterHours || !timeOk || endMin > minutesOf(settings.close_time) || !computeChain(date, startAt, items);
+          // The specialist stays blocked until block_end (duration + buffer), so both must fit inside opening hours.
+          const blockEndMin = minutesOf(trial.block_end.slice(11, 16)) + (trial.block_end.slice(0, 10) !== date ? 1441 : 0);
+          const outside = !withinCenterHours || !timeOk || blockEndMin > minutesOf(settings.close_time) || !computeChain(date, startAt, items);
           if (outside) {
             chain = trial;
             overrideNeeded = true;
@@ -198,8 +204,9 @@ export function createAppointment(user, body) {
       }
       if (!chain) throw new HttpError(409, 'الموعد المختار لم يعد متاحًا — اختاري موعدًا آخر', 'slot_conflict');
     } else {
-      const endMin = minutesOf(chain.end_at.slice(11, 16)) + (chain.end_at.slice(0, 10) !== date ? 1441 : 0);
-      if (minutesOf(startAt.slice(11, 16)) < minutesOf(settings.open_time) || endMin > minutesOf(settings.close_time) || chain.end_at.slice(0, 10) !== date) {
+      // Validate the full block (service end + buffer) — mirrors getSlots so a slot offered by the wizard is always accepted.
+      const blockEndMin = minutesOf(chain.block_end.slice(11, 16)) + (chain.block_end.slice(0, 10) !== date ? 1441 : 0);
+      if (minutesOf(startAt.slice(11, 16)) < minutesOf(settings.open_time) || blockEndMin > minutesOf(settings.close_time) || chain.block_end.slice(0, 10) !== date) {
         if (!hasPerm(user, 'appointments.override')) throw new HttpError(409, 'الموعد خارج ساعات العمل', 'outside_hours');
         if (!body.override_reason || !String(body.override_reason).trim()) throw new HttpError(409, 'الموعد خارج ساعات العمل — اكتبي سبب الاستثناء', 'override_reason_required');
         overrideNeeded = true;
@@ -216,11 +223,14 @@ export function createAppointment(user, body) {
     );
     const appointmentId = appt.id;
     for (const it of chain.items) {
-      run(
+      const itemRes = run(
         `INSERT INTO appointment_items(appointment_id, service_id, employee_id, start_at, end_at, block_end, duration_min, buffer_min, price)
          VALUES(?,?,?,?,?,?,?,?,?)`,
         appointmentId, it.service_id, it.employee_id, it.start_at, it.end_at, it.block_end, it.duration_min, it.buffer_min, it.price
       );
+      for (const resourceId of it.resource_ids || []) run(
+        'INSERT INTO appointment_resources(appointment_id, appointment_item_id, resource_id, start_at, block_end) VALUES(?,?,?,?,?)',
+        appointmentId, itemRes.id, resourceId, it.start_at, it.block_end);
     }
     addHistory(appointmentId, 'created', walkIn ? 'حجز Walk-in — تسجيل حضور تلقائي' : 'إنشاء الحجز', user.id);
     if (overrideNeeded) addHistory(appointmentId, 'override', `استثناء خارج ساعات العمل/الشيفت: ${body.override_reason}`, user.id);
@@ -228,6 +238,7 @@ export function createAppointment(user, body) {
     // Optional deposit
     const dep = body.deposit;
     if (dep && Number(dep.amount) > 0) {
+      assertPeriodOpen(nowLocal().slice(0, 10), 'تحصيل عربون');
       const amount = round2(Number(dep.amount));
       if (amount > chain.total_price) throw new HttpError(400, 'العربون لا يمكن أن يتجاوز إجمالي الخدمات');
       const methods = ['cash', 'card', 'wallet', 'transfer'];
@@ -258,6 +269,9 @@ export function getAppointmentDetail(user, id) {
             (SELECT ii.invoice_id FROM invoice_items ii WHERE ii.appointment_item_id = ai.id LIMIT 1) AS invoice_id
      FROM appointment_items ai JOIN services s ON s.id = ai.service_id JOIN service_categories sc ON sc.id = s.category_id
      JOIN employees e ON e.id = ai.employee_id WHERE ai.appointment_id = ? ORDER BY ai.start_at, ai.id`, id);
+  for (const it of items) it.resources = all(
+    `SELECT r.id,r.code,r.name,g.name AS group_name,g.kind FROM appointment_resources ar
+     JOIN resources r ON r.id=ar.resource_id JOIN resource_groups g ON g.id=r.group_id WHERE ar.appointment_item_id=? ORDER BY g.name,r.name`, it.id);
   if (user.role === 'specialist') {
     if (!user.employee_id || !items.some((it) => it.employee_id === user.employee_id)) throw new HttpError(403, 'هذا الحجز غير مسند إليك');
   }
@@ -316,7 +330,11 @@ export function listAppointments(user, query = {}) {
      FROM appointment_items ai JOIN services s ON s.id = ai.service_id JOIN employees e ON e.id = ai.employee_id
      WHERE ai.appointment_id IN (${ids.map(() => '?').join(',')}) ORDER BY ai.start_at, ai.id`, ...ids);
   const byA = {};
-  for (const it of items) (byA[it.appointment_id] ||= []).push(user.role === 'specialist' ? (({ price, ...rest }) => rest)(it) : it);
+  for (const it of items) {
+    it.resources = all(`SELECT r.id,r.code,r.name,g.name AS group_name,g.kind FROM appointment_resources ar
+      JOIN resources r ON r.id=ar.resource_id JOIN resource_groups g ON g.id=r.group_id WHERE ar.appointment_item_id=? ORDER BY g.name,r.name`, it.id);
+    (byA[it.appointment_id] ||= []).push(user.role === 'specialist' ? (({ price, ...rest }) => rest)(it) : it);
+  }
   return rows.map((r) => ({ ...r, items: byA[r.id] || [] }));
 }
 
@@ -363,14 +381,19 @@ export function rescheduleAppointment(user, id, body) {
     if (!settings.working_days.includes(weekdayIdx(date))) throw new HttpError(409, 'السنتر مغلق في هذا اليوم', 'closed_day');
     const chain = computeChain(date, startAt, rawItems, { excludeAppointmentId: id });
     if (!chain) throw new HttpError(409, 'الموعد الجديد غير متاح — اختاري وقتًا آخر', 'slot_conflict');
-    if (minutesOf(chain.start_at.slice(11, 16)) < minutesOf(settings.open_time) || minutesOf(chain.end_at.slice(11, 16)) > minutesOf(settings.close_time) || chain.end_at.slice(0, 10) !== date) {
+    const blockEndMin = minutesOf(chain.block_end.slice(11, 16)) + (chain.block_end.slice(0, 10) !== date ? 1441 : 0);
+    if (minutesOf(chain.start_at.slice(11, 16)) < minutesOf(settings.open_time) || blockEndMin > minutesOf(settings.close_time) || chain.block_end.slice(0, 10) !== date) {
       throw new HttpError(409, 'الموعد خارج ساعات العمل', 'outside_hours');
     }
     const now = nowLocal();
+    run('DELETE FROM appointment_resources WHERE appointment_id=?', id);
     for (let i = 0; i < existing.length; i++) {
       const it = chain.items[i];
       run('UPDATE appointment_items SET employee_id = ?, start_at = ?, end_at = ?, block_end = ?, duration_min = ?, buffer_min = ?, price = ? WHERE id = ?',
         it.employee_id, it.start_at, it.end_at, it.block_end, it.duration_min, it.buffer_min, it.price, existing[i].id);
+      for (const resourceId of it.resource_ids || []) run(
+        'INSERT INTO appointment_resources(appointment_id, appointment_item_id, resource_id, start_at, block_end) VALUES(?,?,?,?,?)',
+        id, existing[i].id, resourceId, it.start_at, it.block_end);
     }
     run('UPDATE appointments SET start_at = ?, end_at = ?, updated_at = ? WHERE id = ?', chain.start_at, chain.end_at, now, id);
     addHistory(id, 'rescheduled', `إعادة جدولة من ${a.start_at.slice(0, 16).replace('T', ' ')} إلى ${chain.start_at.slice(0, 16).replace('T', ' ')}${body.reason ? ' — ' + body.reason : ''}`, user.id);

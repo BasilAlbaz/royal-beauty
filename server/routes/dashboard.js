@@ -83,8 +83,9 @@ export default function register(r) {
         }
       },
       finance: canFin ? {
-        net_sales: fin.net_sales, refunds: fin.refunds, cogs: fin.cogs, commissions: fin.commissions, expenses: fin.expenses,
-        net_profit: fin.net_profit, margin: fin.net_sales > 0 ? round2((fin.net_profit / fin.net_sales) * 100) : 0
+        net_sales: fin.net_sales, tax_collected: fin.tax_collected, revenue_ex_tax: fin.revenue_ex_tax,
+        refunds: fin.refunds, cogs: fin.cogs, commissions: fin.commissions, expenses: fin.expenses,
+        net_profit: fin.net_profit, margin: fin.revenue_ex_tax > 0 ? round2((fin.net_profit / fin.revenue_ex_tax) * 100) : 0
       } : null,
       series,
       today_appointments: todayList,

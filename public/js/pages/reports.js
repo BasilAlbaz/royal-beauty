@@ -76,7 +76,7 @@ export async function render(el, ctx) {
       <div class="rep-kpis">
         ${kpi('صافي المبيعات', money(s.net_sales), `${fmtNum(s.invoices_count)} فاتورة · خصومات ${money(s.discounts)}`, 'dollar')}
         ${kpi('المحصّل فعليًا', money(s.collected), `استردادات ${money(s.refunds)}`, 'wallet', 'green')}
-        ${canProfit ? kpi('صافي الربح التقديري', money(s.net_profit), `تكلفة ${money(s.cogs)} · عمولات ${money(s.commissions)} · مصروفات ${money(s.expenses)}`, 'trending-up', s.net_profit >= 0 ? 'purple' : 'red') : kpi('متوسط الفاتورة', money(s.avg_ticket), 'لكل فاتورة', 'receipt', 'purple')}
+        ${canProfit ? kpi('صافي الربح التقديري', money(s.net_profit), `بعد استبعاد ضريبة ${money(s.tax_collected)} · تكلفة ${money(s.cogs)} · عمولات ${money(s.commissions)} · مصروفات ${money(s.expenses)}`, 'trending-up', s.net_profit >= 0 ? 'purple' : 'red') : kpi('متوسط الفاتورة', money(s.avg_ticket), 'لكل فاتورة', 'receipt', 'purple')}
         ${kpi('الحجوزات', fmtNum(s.bookings), `مكتملة ${s.completed_appointments} · ملغاة ${s.cancelled_appointments} · غياب ${s.no_shows} · حضور ${s.attendance_rate === null ? '—' : s.attendance_rate + '%'}`, 'calendar', 'blue')}
       </div>
 
@@ -151,6 +151,8 @@ export async function render(el, ctx) {
             <div class="reg-line"><span>إجمالي المبيعات قبل الاسترداد</span><b class="num">${money(s.net_sales + s.refunds)}</b></div>
             <div class="reg-line"><span>الاستردادات</span><b class="num">− ${money(s.refunds)}</b></div>
             <div class="reg-line"><span>صافي المبيعات</span><b class="num">${money(s.net_sales)}</b></div>
+            <div class="reg-line"><span>الضريبة المحصلة بعد الاستردادات</span><b class="num">${money(s.tax_collected)}</b></div>
+            <div class="reg-line"><span>الإيراد قبل الضريبة</span><b class="num">${money(s.revenue_ex_tax)}</b></div>
             <div class="reg-line"><span>الخصومات الممنوحة</span><b class="num">${money(s.discounts)}</b></div>
             <div class="reg-line"><span>تكلفة المنتجات والمستهلكات (COGS)</span><b class="num">${money(s.cogs)}</b></div>
             <div class="reg-line"><span>عمولات الأخصائيات</span><b class="num">${money(s.commissions)}</b></div>
@@ -159,7 +161,7 @@ export async function render(el, ctx) {
             <div class="reg-line"><span>عميلات جديدات خلال الفترة</span><b class="num">${fmtNum(s.new_customers)}</b></div>
             ${canProfit ? `<div class="reg-line total"><span>صافي الربح التقديري</span><b class="num ${s.net_profit < 0 ? 'red' : ''}">${money(s.net_profit)}</b></div>` : ''}
           </div>
-          <div class="tiny muted mt-8">* الأرقام تقديرية لأغراض الإدارة الداخلية: تكلفة المخزون تُحتسب بسعر التكلفة المسجّل، والمصروفات تشمل فقط ما سُجّل في النظام خلال الفترة.</div>
+          <div class="tiny muted mt-8">* الأرقام تقديرية لأغراض الإدارة الداخلية: الربح محسوب بعد استبعاد الضريبة؛ تكلفة المنتج تُحتسب من حركة المخزون ولقطة التكلفة، والمصروفات تشمل فقط ما سُجّل في النظام خلال الفترة.</div>
         </div>
       </div>`;
   }
@@ -171,7 +173,7 @@ export async function render(el, ctx) {
     rows.push(['تقرير رويال بيوتي', `${data.range.from} إلى ${data.range.to}`]);
     rows.push([]);
     rows.push(['الملخص المالي', 'القيمة (ج.م)']);
-    rows.push(['صافي المبيعات', s.net_sales], ['الاستردادات', s.refunds], ['المحصّل', s.collected], ['الخصومات', s.discounts], ['تكلفة المنتجات والمستهلكات', s.cogs], ['العمولات', s.commissions], ['المصروفات', s.expenses], ['صافي الربح التقديري', s.net_profit], ['عدد الفواتير', s.invoices_count], ['متوسط الفاتورة', s.avg_ticket], ['الحجوزات', s.bookings], ['المكتملة', s.completed_appointments], ['الملغاة', s.cancelled_appointments], ['الغياب', s.no_shows], ['نسبة الحضور', s.attendance_rate ?? ''], ['عميلات جديدات', s.new_customers]);
+    rows.push(['صافي المبيعات شامل الضريبة', s.net_sales], ['الضريبة المحصلة بعد الاستردادات', s.tax_collected], ['الإيراد قبل الضريبة', s.revenue_ex_tax], ['الاستردادات', s.refunds], ['المحصّل', s.collected], ['الخصومات', s.discounts], ['تكلفة المنتجات والمستهلكات', s.cogs], ['العمولات', s.commissions], ['المصروفات', s.expenses], ['صافي الربح التقديري', s.net_profit], ['عدد الفواتير', s.invoices_count], ['متوسط الفاتورة', s.avg_ticket], ['الحجوزات', s.bookings], ['المكتملة', s.completed_appointments], ['الملغاة', s.cancelled_appointments], ['الغياب', s.no_shows], ['نسبة الحضور', s.attendance_rate ?? ''], ['عميلات جديدات', s.new_customers]);
     rows.push([]);
     rows.push(['الإيرادات اليومية', 'التاريخ', 'صافي المبيعات', 'الحجوزات']);
     for (const r of data.revenue_by_day) rows.push([r.label, r.date, r.value, r.bookings]);

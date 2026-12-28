@@ -11,7 +11,7 @@ const BASE_SELECT = `
     (SELECT MIN(a.start_at) FROM appointments a WHERE a.customer_id = c.id AND a.status = 'completed') AS first_visit,
     (SELECT COALESCE(SUM(i.total - i.refunded_total), 0) FROM invoices i WHERE i.customer_id = c.id AND i.status != 'voided') AS total_spent,
     (SELECT COALESCE(SUM(i.paid_total), 0) FROM invoices i WHERE i.customer_id = c.id AND i.status != 'voided') AS total_paid,
-    (SELECT COALESCE(SUM(i.total - i.paid_total), 0) FROM invoices i WHERE i.customer_id = c.id AND i.status != 'voided') AS dues,
+    (SELECT COALESCE(SUM(MAX(0, i.total - i.paid_total - i.refunded_total)), 0) FROM invoices i WHERE i.customer_id = c.id AND i.status != 'voided') AS dues,
     (SELECT COALESCE(SUM(l.points), 0) FROM loyalty_transactions l WHERE l.customer_id = c.id) AS points,
     (SELECT COALESCE(SUM(cpi.total_sessions - cpi.used_sessions), 0) FROM customer_package_items cpi
        JOIN customer_packages cp ON cp.id = cpi.customer_package_id

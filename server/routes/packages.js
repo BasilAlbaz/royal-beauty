@@ -8,18 +8,18 @@ function parsePackageBody(body, existing = null) {
   if (name.length < 2) throw new HttpError(400, 'اكتبي اسم الباقة');
   const price = round2(Number(val('price', 0)));
   if (!(price > 0)) throw new HttpError(400, 'سعر الباقة لازم يكون أكبر من صفر');
-  const validity_days = Math.round(Number(val('validity_days', 90)));
-  if (!(validity_days >= 1 && validity_days <= 3650)) throw new HttpError(400, 'مدة الصلاحية لازم تكون بين يوم و3650 يوم');
+  const validity_days = Number(val('validity_days', 90));
+  if (!Number.isInteger(validity_days) || !(validity_days >= 1 && validity_days <= 3650)) throw new HttpError(400, 'مدة الصلاحية لازم تكون عددًا صحيحًا بين يوم و3650 يوم');
   const is_active = val('is_active', true) ? 1 : 0;
   const existingItems = existing ? all('SELECT service_id, sessions FROM package_items WHERE package_id = ?', existing.id) : [];
   const rawItems = Array.isArray(val('items', existingItems)) ? val('items', existingItems) : [];
-  const items = rawItems.map((it) => ({ service_id: Number(it.service_id), sessions: Math.round(Number(it.sessions)) })).filter((it) => it.service_id > 0);
+  const items = rawItems.map((it) => ({ service_id: Number(it.service_id), sessions: Number(it.sessions) })).filter((it) => it.service_id > 0);
   if (!items.length) throw new HttpError(400, 'أضيفي خدمة واحدة على الأقل للباقة');
   const seen = new Set();
   for (const it of items) {
     if (seen.has(it.service_id)) throw new HttpError(400, 'الخدمة مكررة داخل الباقة');
     seen.add(it.service_id);
-    if (!(it.sessions >= 1 && it.sessions <= 365)) throw new HttpError(400, 'عدد الجلسات غير صحيح');
+    if (!Number.isInteger(it.sessions) || !(it.sessions >= 1 && it.sessions <= 365)) throw new HttpError(400, 'عدد الجلسات لازم يكون عددًا صحيحًا بين 1 و365');
     const s = get('SELECT id, is_active FROM services WHERE id = ?', it.service_id);
     if (!s) throw new HttpError(400, 'خدمة غير موجودة داخل الباقة');
   }

@@ -52,7 +52,9 @@ async function request(method, path, { params, body } = {}) {
 export const api = {
   get: (path, params) => request('GET', path, { params }),
   post: (path, body = {}, params) => request('POST', path, { body, params }),
-  patch: (path, body = {}, params) => request('PATCH', path, { body, params })
+  patch: (path, body = {}, params) => request('PATCH', path, { body, params }),
+  put: (path, body = {}, params) => request('PUT', path, { body, params }),
+  del: (path, params) => request('DELETE', path, { params })
 };
 
 export function uid() {

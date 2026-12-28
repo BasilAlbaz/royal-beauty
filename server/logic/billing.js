@@ -2,6 +2,7 @@ import { all, get, run, tx, getSettings, openRegisterSession, audit } from '../d
 import { hasPerm, verifyPassword } from '../auth.js';
 import { HttpError, nowLocal, round2, addDays, dateOnly } from '../util.js';
 import { nextInvoiceNo, nextCreditNo, nextPaymentNo } from './numbers.js';
+import { assertPeriodOpen } from './financial-controls.js';
 
 const METHODS = ['cash', 'card', 'wallet', 'transfer'];
 const METHOD_LABELS = { cash: 'نقدي', card: 'بطاقة', wallet: 'محفظة إلكترونية', transfer: 'تحويل بنكي / إنستاباي' };
@@ -27,6 +28,7 @@ export function issueInvoice(user, body) {
   return tx(() => {
     const settings = getSettings();
     const now = nowLocal();
+    assertPeriodOpen(now.slice(0, 10), 'إصدار فاتورة');
     const requestId = body.request_id ? String(body.request_id) : null;
     if (requestId) {
       const existing = get('SELECT id FROM invoices WHERE request_id = ?', requestId);
@@ -39,11 +41,16 @@ export function issueInvoice(user, body) {
     if (!rawItems.length) throw new HttpError(400, 'أضيفي خدمات أو منتجات للفاتورة أولًا');
 
     const lines = [];
+    let appointment = null, deposits = [];
     for (const raw of rawItems) {
       const type = raw.item_type;
       const refId = Number(raw.ref_id);
-      const qty = Number(raw.qty || 1);
-      if (!(qty > 0) || qty > 999) throw new HttpError(400, 'الكمية غير صحيحة');
+      const qty = raw.qty === undefined || raw.qty === null || raw.qty === '' ? 1 : Number(raw.qty);
+      if (!Number.isFinite(qty) || !(qty > 0) || qty > 999) throw new HttpError(400, 'الكمية غير صحيحة', 'invalid_quantity');
+      if ((type === 'service' || type === 'package') && !Number.isInteger(qty)) {
+        throw new HttpError(400, type === 'package' ? 'كمية الباقة يجب أن تكون عددًا صحيحًا (1 على الأقل)' : 'كمية الخدمة يجب أن تكون عددًا صحيحًا (1 أو أكثر)', 'invalid_quantity');
+      }
+      if (type === 'package' && qty > 50) throw new HttpError(400, 'كمية الباقة لا تتجاوز 50', 'invalid_quantity');
       let discount = round2(Number(raw.discount_amount || 0) || 0);
       if (discount < 0) discount = 0;
 
@@ -87,6 +94,38 @@ export function issueInvoice(user, body) {
       } else {
         throw new HttpError(400, 'نوع بند غير معروف');
       }
+    }
+
+    // A booking invoice must contain every booked service exactly once, with its booked specialist and quoted price.
+    if (body.appointment_id) {
+      appointment = get('SELECT * FROM appointments WHERE id = ?', Number(body.appointment_id));
+      if (!appointment) throw new HttpError(404, 'الحجز غير موجود');
+      if (customerId !== appointment.customer_id) throw new HttpError(400, 'العميلة لا تطابق صاحبة الحجز');
+      if (get('SELECT id FROM invoices WHERE appointment_id = ?', appointment.id)) throw new HttpError(409, 'هذا الحجز صدرت له فاتورة بالفعل', 'already_invoiced');
+      if (!['arrived', 'in_progress'].includes(appointment.status)) throw new HttpError(400, 'لا يمكن إصدار فاتورة لحجز في هذه الحالة', 'invalid_appointment_status');
+      const apptItems = all('SELECT * FROM appointment_items WHERE appointment_id = ? ORDER BY start_at, id', appointment.id);
+      const used = new Set();
+      const serviceLines = lines.filter((l) => l.item_type === 'service');
+      for (const l of serviceLines) {
+        const match = l.appointment_item_id
+          ? apptItems.find((x) => x.id === l.appointment_item_id)
+          : apptItems.find((x) => x.service_id === l.ref_id && x.employee_id === l.employee.id && !used.has(x.id));
+        if (!match || match.service_id !== l.ref_id || match.employee_id !== l.employee.id) {
+          throw new HttpError(400, `الخدمة «${l.name}» أو الأخصائية المختارة لا تطابق بندًا في الحجز`, 'appointment_item_mismatch', { service_id: l.ref_id, employee_id: l.employee.id });
+        }
+        if (used.has(match.id)) throw new HttpError(400, `بند الحجز «${l.name}» مكرر في الفاتورة`, 'appointment_item_duplicate');
+        if (Number(l.qty) !== 1) throw new HttpError(400, `كمية الخدمة «${l.name}» المرتبطة بحجز يجب أن تكون 1`, 'appointment_item_qty');
+        used.add(match.id);
+        l.appointment_item_id = match.id;
+        l.unit_price = round2(Number(match.price));
+        if (l.discount_amount > l.unit_price + 0.005) throw new HttpError(400, `الخصم أكبر من سعر الخدمة المحجوزة «${l.name}»`);
+      }
+      const missing = apptItems.filter((x) => !used.has(x.id));
+      if (missing.length) {
+        const names = missing.map((m) => get('SELECT name FROM services WHERE id = ?', m.service_id)?.name || `#${m.service_id}`);
+        throw new HttpError(400, `فاتورة الحجز يجب أن تشمل كل الخدمات المحجوزة — ناقص: ${names.join('، ')}`, 'appointment_items_missing', { missing: missing.map((m) => ({ appointment_item_id: m.id, service_id: m.service_id, employee_id: m.employee_id })) });
+      }
+      deposits = all("SELECT * FROM payments WHERE appointment_id = ? AND type = 'deposit' AND invoice_id IS NULL", appointment.id);
     }
 
     // Retail stock availability (aggregate per product)
@@ -167,20 +206,21 @@ export function issueInvoice(user, body) {
       }
     }
 
-    // Appointment
-    let appointment = null, deposits = [];
-    if (body.appointment_id) {
-      appointment = get('SELECT * FROM appointments WHERE id = ?', Number(body.appointment_id));
-      if (!appointment) throw new HttpError(404, 'الحجز غير موجود');
-      if (customerId !== appointment.customer_id) throw new HttpError(400, 'العميلة لا تطابق صاحبة الحجز');
-      if (get('SELECT id FROM invoices WHERE appointment_id = ?', appointment.id)) throw new HttpError(409, 'هذا الحجز صدرت له فاتورة بالفعل', 'already_invoiced');
-      if (!['arrived', 'in_progress'].includes(appointment.status)) throw new HttpError(400, 'لا يمكن إصدار فاتورة لحجز في هذه الحالة', 'invalid_appointment_status');
-      deposits = all("SELECT * FROM payments WHERE appointment_id = ? AND type = 'deposit' AND invoice_id IS NULL", appointment.id);
-    }
     const depositApplied = round2(deposits.reduce((s, p) => s + p.amount, 0));
     if (depositApplied > total + 0.005) {
       throw new HttpError(400, `العربون المدفوع (${depositApplied} ج.م) أكبر من إجمالي الفاتورة (${total} ج.م) — عدّلي الفاتورة أو استردي الفرق`, 'deposit_exceeds_total');
     }
+
+    // Snapshot tax per invoice line so partial refunds reverse the original tax allocation exactly.
+    let taxAllocated = 0;
+    const taxableLines = lines.filter((l) => Number(l.net_total) > 0);
+    taxableLines.forEach((l, index) => {
+      l.tax_snapshot = index === taxableLines.length - 1
+        ? round2(taxTotal - taxAllocated)
+        : (taxable > 0 ? round2(taxTotal * Number(l.net_total) / taxable) : 0);
+      taxAllocated = round2(taxAllocated + l.tax_snapshot);
+    });
+    for (const l of lines) if (l.tax_snapshot === undefined) l.tax_snapshot = 0;
 
     // Payments
     const newPayments = (Array.isArray(body.payments) ? body.payments : [])
@@ -225,10 +265,10 @@ export function issueInvoice(user, body) {
         comm = commissionFor(l.employee, basis, l.qty);
       }
       const itemRes = run(
-        `INSERT INTO invoice_items(invoice_id, item_type, ref_id, name, qty, unit_price, discount_amount, gross_total, line_total, net_total,
+        `INSERT INTO invoice_items(invoice_id, item_type, ref_id, name, qty, unit_price, discount_amount, gross_total, line_total, net_total, tax_snapshot,
           employee_id, commission_type, commission_value, commission_amount, cost_snapshot, redemption_item_id, allocated_value, appointment_item_id)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        invoiceId, l.item_type, l.ref_id, l.name, l.qty, l.unit_price, l.discount_amount, l.gross_total, l.line_total, l.net_total,
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        invoiceId, l.item_type, l.ref_id, l.name, l.qty, l.unit_price, l.discount_amount, l.gross_total, l.line_total, l.net_total, l.tax_snapshot,
         l.employee?.id || null, comm.type, comm.value, comm.amount,
         l.item_type === 'product' ? round2(l.product.cost_price) : 0,
         l.redemption_item_id || null, l.allocated_value || 0, l.appointment_item_id || null
@@ -249,12 +289,12 @@ export function issueInvoice(user, body) {
         for (const r of recipe) consumed[r.product_id] = round2((consumed[r.product_id] || 0) + r.qty * l.qty);
       } else if (l.item_type === 'product') {
         run('UPDATE products SET stock_qty = ROUND(stock_qty - ?, 3) WHERE id = ?', l.qty, l.ref_id);
-        run('INSERT INTO stock_movements(product_id, type, qty, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?)',
-          l.ref_id, 'sale', -l.qty, number, `بيع بالفاتورة ${number}`, user.id, now);
+        run('INSERT INTO stock_movements(product_id, type, qty, unit_cost, cost_snapshot, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+          l.ref_id, 'sale', -l.qty, round2(l.product.cost_price), round2(l.product.cost_price), number, `بيع بالفاتورة ${number}`, user.id, now);
       } else if (l.item_type === 'package') {
         const pkgItems = all('SELECT pi.*, s.price AS list_price FROM package_items pi JOIN services s ON s.id = pi.service_id WHERE pi.package_id = ?', l.pkg.id);
         const listValue = pkgItems.reduce((s, pi) => s + pi.sessions * pi.list_price, 0);
-        const pkgCount = Math.round(l.qty);
+        const pkgCount = l.qty;
         const netPerPkg = pkgCount > 0 ? round2(l.net_total / pkgCount) : l.net_total;
         for (let n = 0; n < pkgCount; n++) {
           const cp = run(
@@ -269,10 +309,10 @@ export function issueInvoice(user, body) {
       }
     }
     for (const [pid, qty] of Object.entries(consumed)) {
-      const p = get('SELECT id, name, stock_qty FROM products WHERE id = ?', Number(pid));
+      const p = get('SELECT id, name, stock_qty, cost_price FROM products WHERE id = ?', Number(pid));
       run('UPDATE products SET stock_qty = ROUND(stock_qty - ?, 3) WHERE id = ?', qty, Number(pid));
-      run('INSERT INTO stock_movements(product_id, type, qty, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?)',
-        Number(pid), 'service_consumption', -qty, number, `استهلاك خدمات بالفاتورة ${number}`, user.id, now);
+      run('INSERT INTO stock_movements(product_id, type, qty, unit_cost, cost_snapshot, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+        Number(pid), 'service_consumption', -qty, round2(Number(p.cost_price)), round2(Number(p.cost_price)), number, `استهلاك خدمات بالفاتورة ${number}`, user.id, now);
       if (p.stock_qty - qty < 0) warnings.push(`رصيد «${p.name}» أصبح سالبًا بعد استهلاك الخدمة (${round2(p.stock_qty - qty)}) — راجعي المخزون`);
     }
 
@@ -330,7 +370,7 @@ export function getInvoiceDetail(user, id) {
     `SELECT p.*, u.full_name AS created_by_name, rs.opened_at AS register_opened_at
      FROM payments p LEFT JOIN users u ON u.id = p.created_by LEFT JOIN register_sessions rs ON rs.id = p.register_session_id
      WHERE p.invoice_id = ? ORDER BY p.id`, id);
-  const refunds = all('SELECT r.*, u.full_name AS created_by_name FROM refunds r LEFT JOIN users u ON u.id = r.created_by WHERE r.invoice_id = ? ORDER BY r.id DESC', id);
+  const refunds = all('SELECT r.*, u.full_name AS created_by_name, au.full_name AS approved_by_name, ru.full_name AS rejected_by_name FROM refunds r LEFT JOIN users u ON u.id=r.created_by LEFT JOIN users au ON au.id=r.approved_by LEFT JOIN users ru ON ru.id=r.rejected_by WHERE r.invoice_id=? ORDER BY r.id DESC', id);
   for (const r of refunds) r.items = all('SELECT ri.*, ii.name, ii.item_type FROM refund_items ri JOIN invoice_items ii ON ii.id = ri.invoice_item_id WHERE ri.refund_id = ?', r.id);
   const appointment = inv.appointment_id ? get('SELECT id, code, start_at, end_at FROM appointments WHERE id = ?', inv.appointment_id) : null;
   return { ...inv, items, payments, refunds, appointment };
@@ -341,10 +381,12 @@ export function collectInvoicePayment(user, invoiceId, body) {
   return tx(() => {
     const inv = get('SELECT * FROM invoices WHERE id = ?', invoiceId);
     if (!inv) throw new HttpError(404, 'الفاتورة غير موجودة');
+    if (get("SELECT id FROM refunds WHERE invoice_id=? AND status='pending' LIMIT 1", invoiceId)) throw new HttpError(409, 'يوجد طلب استرداد معلق لهذه الفاتورة — اعتمديه أو ارفضي الطلب أولًا', 'refund_pending');
     if (inv.status === 'refunded' || inv.refunded_total >= inv.total - 0.005) {
       throw new HttpError(400, 'لا يمكن تحصيل دفعة على فاتورة مستردة بالكامل', 'invoice_refunded');
     }
-    const remaining = round2(inv.total - inv.paid_total);
+    if (get("SELECT id FROM refunds WHERE invoice_id=? AND status='pending' LIMIT 1", invoiceId)) throw new HttpError(409, 'يوجد طلب استرداد معلق لهذه الفاتورة', 'refund_pending');
+    const remaining = round2(inv.total - inv.paid_total - inv.refunded_total);
     if (remaining <= 0.005) throw new HttpError(400, 'الفاتورة مسددة بالكامل بالفعل', 'nothing_due');
     const amount = round2(Number(body?.amount || 0));
     if (!(amount > 0)) throw new HttpError(400, 'أدخلي مبلغ الدفعة');
@@ -353,6 +395,7 @@ export function collectInvoicePayment(user, invoiceId, body) {
     const session = openRegisterSession();
     if (!session) throw new HttpError(400, 'الخزنة مغلقة — افتحي الخزنة أولًا من شاشة المالية', 'register_closed');
     const now = nowLocal();
+    assertPeriodOpen(now.slice(0, 10), 'تحصيل دفعة');
     const receipt = nextPaymentNo(now);
     run(
       `INSERT INTO payments(receipt_no, type, invoice_id, customer_id, amount, method, reference, register_session_id, created_by, created_at, note)
@@ -369,10 +412,11 @@ export function collectInvoicePayment(user, invoiceId, body) {
 }
 
 export function createRefund(user, invoiceId, body) {
-  if (!hasPerm(user, 'pos.refund')) throw new HttpError(403, 'ليس لديك صلاحية تنفيذ الاسترداد');
+  if (!hasPerm(user, 'pos.refund')) throw new HttpError(403, 'ليس لديك صلاحية طلب الاسترداد');
   return tx(() => {
     const inv = get('SELECT * FROM invoices WHERE id = ?', invoiceId);
     if (!inv) throw new HttpError(404, 'الفاتورة غير موجودة');
+    if (get("SELECT id FROM refunds WHERE invoice_id=? AND status='pending' LIMIT 1", invoiceId)) throw new HttpError(409, 'يوجد طلب استرداد معلق لهذه الفاتورة', 'refund_pending');
     // Zero-total invoices are normally non-refundable, except to reverse a package-session redemption (BR-08).
     const canReverseRedemption = !!get('SELECT 1 AS x FROM invoice_items WHERE invoice_id = ? AND redemption_item_id IS NOT NULL LIMIT 1', invoiceId);
     if (inv.paid_total <= 0.005 && !canReverseRedemption) throw new HttpError(400, 'لا يوجد مبلغ محصّل قابل للاسترداد في هذه الفاتورة');
@@ -382,23 +426,32 @@ export function createRefund(user, invoiceId, body) {
     const rawItems = Array.isArray(body.items) ? body.items : [];
     if (!rawItems.length) throw new HttpError(400, 'اختاري بنود الاسترداد');
     const now = nowLocal();
+    assertPeriodOpen(now.slice(0, 10), 'طلب استرداد');
     const invItems = {};
     for (const it of all('SELECT * FROM invoice_items WHERE invoice_id = ?', invoiceId)) invItems[it.id] = it;
 
     const picks = [];
     let totalRefund = 0;
+    const seenItems = new Set();
     for (const raw of rawItems) {
       const qty = Number(raw.qty);
-      if (!(qty > 0)) continue;
-      const item = invItems[Number(raw.item_id)];
+      if (!Number.isFinite(qty) || !(qty > 0)) continue;
+      const itemId = Number(raw.item_id);
+      if (seenItems.has(itemId)) throw new HttpError(400, 'بند مكرر في طلب الاسترداد', 'duplicate_refund_line');
+      seenItems.add(itemId);
+      const item = invItems[itemId];
       if (!item) throw new HttpError(400, 'بند غير موجود في الفاتورة');
       if (item.item_type === 'package') throw new HttpError(400, 'استرداد الباقات غير متاح من الكاشير — راجعي الإدارة', 'package_refund_blocked');
       const remaining = round2(item.qty - item.refunded_qty);
       if (qty > remaining + 0.0001) throw new HttpError(400, `الكمية المطلوبة أكبر من المتبقي القابل للاسترداد في «${item.name}» (${remaining})`);
-      const amount = item.qty > 0 ? round2(item.net_total * qty / item.qty) : 0;
+      const beforeQty = Number(item.refunded_qty);
+      const afterQty = beforeQty + qty;
+      const netAmount = item.qty > 0 ? round2(round2(item.net_total * afterQty / item.qty) - round2(item.net_total * beforeQty / item.qty)) : 0;
+      const taxAmount = item.qty > 0 ? round2(round2(Number(item.tax_snapshot || 0) * afterQty / item.qty) - round2(Number(item.tax_snapshot || 0) * beforeQty / item.qty)) : 0;
+      const amount = round2(netAmount + taxAmount);
       const commissionReversal = item.commission_amount > 0 ? round2(item.commission_amount * qty / item.qty) : 0;
       const restockQty = item.item_type === 'product' ? qty : 0;
-      picks.push({ item, qty, amount, commissionReversal, restockQty });
+      picks.push({ item, qty, amount, taxAmount, commissionReversal, restockQty });
       totalRefund += amount;
     }
     if (!picks.length) throw new HttpError(400, 'اختاري كمية صحيحة لبند واحد على الأقل');
@@ -406,50 +459,95 @@ export function createRefund(user, invoiceId, body) {
     if (totalRefund > inv.paid_total + 0.005) {
       throw new HttpError(400, `إجمالي الاسترداد (${totalRefund} ج.م) أكبر من المبلغ المحصّل القابل للاسترداد (${round2(inv.paid_total)} ج.م)`, 'refund_exceeds_paid');
     }
-    const session = openRegisterSession();
-    if (!session) throw new HttpError(400, 'الخزنة مغلقة — افتحي الخزنة أولًا لتنفيذ الاسترداد', 'register_closed');
-
     const refundNo = nextCreditNo(now);
     const refund = run(
-      'INSERT INTO refunds(number, invoice_id, amount, reason, method, register_session_id, created_by, approved_by, created_at) VALUES(?,?,?,?,?,?,?,?,?)',
-      refundNo, invoiceId, totalRefund, reason, method, session.id, user.id, user.id, now
+      `INSERT INTO refunds(number, invoice_id, amount, reason, method, register_session_id, created_by, approved_by, status, created_at)
+       VALUES(?,?,?,?,?,NULL,?,NULL,'pending',?)`, refundNo, invoiceId, totalRefund, reason, method, user.id, now
     );
     for (const p of picks) {
-      run('INSERT INTO refund_items(refund_id, invoice_item_id, qty, amount, commission_reversal, restock_qty) VALUES(?,?,?,?,?,?)',
-        refund.id, p.item.id, p.qty, p.amount, p.commissionReversal, p.restockQty);
-      run('UPDATE invoice_items SET refunded_qty = refunded_qty + ? WHERE id = ?', p.qty, p.item.id);
-      if (p.restockQty > 0) {
-        run('UPDATE products SET stock_qty = ROUND(stock_qty + ?, 3) WHERE id = ?', p.restockQty, p.item.ref_id);
-        run('INSERT INTO stock_movements(product_id, type, qty, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?)',
-          p.item.ref_id, 'refund_return', p.restockQty, refundNo, `مرتجع بفاتورة ${inv.number} — ${p.item.name}`, user.id, now);
-      }
-      if (p.item.redemption_item_id) {
-        const cpi = get('SELECT cpi.*, cp.status AS cp_status, cp.expires_at FROM customer_package_items cpi JOIN customer_packages cp ON cp.id = cpi.customer_package_id WHERE cpi.id = ?', p.item.redemption_item_id);
-        if (cpi && cpi.cp_status !== 'expired' && cpi.expires_at >= now.slice(0, 10)) {
-          run('UPDATE customer_package_items SET used_sessions = MAX(used_sessions - ?, 0) WHERE id = ?', p.qty, cpi.id);
-          run("UPDATE customer_packages SET status = 'active' WHERE id = ? AND expires_at >= ?", cpi.customer_package_id, now.slice(0, 10));
-        }
-      }
-      if (p.commissionReversal > 0 && p.item.employee_id) {
-        run('INSERT INTO commission_ledger(employee_id, invoice_id, invoice_item_id, amount, kind, note, created_at) VALUES(?,?,?,?,?,?,?)',
-          p.item.employee_id, invoiceId, p.item.id, -p.commissionReversal, 'reversal', `عكس عمولة — إشعار دائن ${refundNo}`, now);
-      }
+      run('INSERT INTO refund_items(refund_id, invoice_item_id, qty, amount, tax_amount, commission_reversal, restock_qty) VALUES(?,?,?,?,?,?,?)',
+        refund.id, p.item.id, p.qty, p.amount, p.taxAmount, p.commissionReversal, p.restockQty);
     }
-    if (totalRefund > 0) {
-      const receipt = nextPaymentNo(now);
-      run(
-        `INSERT INTO payments(receipt_no, type, invoice_id, customer_id, amount, method, reference, register_session_id, refund_id, created_by, created_at, note)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-        receipt, 'refund', invoiceId, inv.customer_id, -totalRefund, method, refundNo, session.id, refund.id, user.id, now, `استرداد ${refundNo} — ${reason}`
-      );
-    }
-    const newPaid = round2(inv.paid_total - totalRefund);
-    const newRefunded = round2(inv.refunded_total + totalRefund);
-    const newStatus = computeInvoiceStatus(inv.total, newPaid, newRefunded);
-    run('UPDATE invoices SET paid_total = ?, refunded_total = ?, status = ? WHERE id = ?', newPaid, newRefunded, newStatus, invoiceId);
-    audit(user.id, 'invoice.refunded', 'invoice', invoiceId, { refund_no: refundNo, amount: totalRefund, reason, method });
+    audit(user.id, 'invoice.refund_requested', 'refund', refund.id, { refund_no: refundNo, invoice_id: invoiceId, amount: totalRefund, reason, method, status: 'pending' });
     const refundRow = get('SELECT r.*, u.full_name AS created_by_name FROM refunds r LEFT JOIN users u ON u.id = r.created_by WHERE r.id = ?', refund.id);
     refundRow.items = all('SELECT ri.*, ii.name, ii.item_type FROM refund_items ri JOIN invoice_items ii ON ii.id = ri.invoice_item_id WHERE ri.refund_id = ?', refund.id);
     return { refund: refundRow, invoice: getInvoiceDetail(user, invoiceId) };
+  });
+}
+
+export function approveRefund(user, refundId) {
+  if (!hasPerm(user, 'pos.refund.approve')) throw new HttpError(403, 'لا تملكين صلاحية اعتماد الاستردادات');
+  return tx(() => {
+    const refund = get('SELECT * FROM refunds WHERE id=?', refundId);
+    if (!refund) throw new HttpError(404, 'طلب الاسترداد غير موجود');
+    if (refund.status !== 'pending') throw new HttpError(409, 'طلب الاسترداد ليس معلقًا', 'refund_not_pending');
+    if (refund.created_by === user.id) throw new HttpError(403, 'لا يمكن اعتماد طلب استرداد أنشأتِه بنفسك', 'self_approval_forbidden');
+    const inv = get('SELECT * FROM invoices WHERE id=?', refund.invoice_id);
+    if (!inv) throw new HttpError(404, 'الفاتورة غير موجودة');
+    const now = nowLocal();
+    assertPeriodOpen(now.slice(0, 10), 'تنفيذ الاسترداد');
+    if (Number(refund.amount) > Number(inv.paid_total) + 0.005) throw new HttpError(409, 'المبلغ المحصّل تغيّر ولا يكفي لطلب الاسترداد — ألغِي الطلب وأنشئي طلبًا جديدًا', 'refund_exceeds_paid');
+    const session = openRegisterSession();
+    if (!session) throw new HttpError(400, 'الخزنة مغلقة — افتحي الخزنة أولًا لتنفيذ الاسترداد', 'register_closed');
+    const rows = all(
+      `SELECT ri.*, ii.item_type, ii.ref_id, ii.name, ii.employee_id, ii.redemption_item_id, ii.cost_snapshot,
+              cpi.customer_package_id, cp.status AS package_status, cp.expires_at
+       FROM refund_items ri JOIN invoice_items ii ON ii.id=ri.invoice_item_id
+       LEFT JOIN customer_package_items cpi ON cpi.id=ii.redemption_item_id
+       LEFT JOIN customer_packages cp ON cp.id=cpi.customer_package_id
+       WHERE ri.refund_id=? ORDER BY ri.id`, refundId);
+    if (!rows.length) throw new HttpError(409, 'طلب الاسترداد بلا بنود', 'refund_empty');
+    for (const p of rows) {
+      const ii = get('SELECT qty, refunded_qty FROM invoice_items WHERE id=?', p.invoice_item_id);
+      if (!ii || Number(ii.qty) - Number(ii.refunded_qty) + 0.0001 < Number(p.qty)) {
+        throw new HttpError(409, `الكمية القابلة للاسترداد تغيّرت في «${p.name}» — ألغِي الطلب وأنشئي طلبًا جديدًا`, 'refund_quantity_changed');
+      }
+    }
+    const upd = run("UPDATE refunds SET status='approved', approved_by=?, approved_at=?, register_session_id=? WHERE id=? AND status='pending'", user.id, now, session.id, refundId);
+    if (!upd.changes) throw new HttpError(409, 'تم البت في طلب الاسترداد بالفعل', 'refund_not_pending');
+    for (const p of rows) {
+      run('UPDATE invoice_items SET refunded_qty = ROUND(refunded_qty + ?, 3) WHERE id=?', p.qty, p.invoice_item_id);
+      if (Number(p.restock_qty) > 0) {
+        run('UPDATE products SET stock_qty = ROUND(stock_qty + ?, 3) WHERE id=?', p.restock_qty, p.ref_id);
+        run('INSERT INTO stock_movements(product_id, type, qty, unit_cost, cost_snapshot, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+          p.ref_id, 'refund_return', p.restock_qty, Number(p.cost_snapshot || 0), Number(p.cost_snapshot || 0), refund.number, `مرتجع بفاتورة ${inv.number} — ${p.name}`, user.id, now);
+      }
+      if (p.redemption_item_id && p.customer_package_id && p.package_status !== 'expired' && p.expires_at >= now.slice(0, 10)) {
+        run('UPDATE customer_package_items SET used_sessions = MAX(used_sessions - ?, 0) WHERE id=?', p.qty, p.redemption_item_id);
+        run("UPDATE customer_packages SET status='active' WHERE id=? AND expires_at >= ?", p.customer_package_id, now.slice(0, 10));
+      }
+      if (Number(p.commission_reversal) > 0 && p.employee_id) {
+        run('INSERT INTO commission_ledger(employee_id, invoice_id, invoice_item_id, amount, kind, note, created_at) VALUES(?,?,?,?,?,?,?)',
+          p.employee_id, refund.invoice_id, p.invoice_item_id, -Number(p.commission_reversal), 'reversal', `عكس عمولة — إشعار دائن ${refund.number}`, now);
+      }
+    }
+    if (Number(refund.amount) > 0) {
+      const receipt = nextPaymentNo(now);
+      run(`INSERT INTO payments(receipt_no, type, invoice_id, customer_id, amount, method, reference, register_session_id, refund_id, created_by, created_at, note)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, receipt, 'refund', refund.invoice_id, inv.customer_id, -refund.amount, refund.method, refund.number, session.id, refundId, user.id, now, `استرداد ${refund.number} — ${refund.reason}`);
+    }
+    const newPaid = round2(Number(inv.paid_total) - Number(refund.amount));
+    const newRefunded = round2(Number(inv.refunded_total) + Number(refund.amount));
+    const newStatus = computeInvoiceStatus(inv.total, newPaid, newRefunded);
+    run('UPDATE invoices SET paid_total=?, refunded_total=?, status=? WHERE id=?', newPaid, newRefunded, newStatus, refund.invoice_id);
+    audit(user.id, 'invoice.refunded', 'invoice', refund.invoice_id, { refund_no: refund.number, refund_id: refundId, amount: refund.amount, reason: refund.reason, method: refund.method, requested_by: refund.created_by });
+    const out = get('SELECT r.*, u.full_name AS created_by_name, au.full_name AS approved_by_name FROM refunds r LEFT JOIN users u ON u.id=r.created_by LEFT JOIN users au ON au.id=r.approved_by WHERE r.id=?', refundId);
+    out.items = all('SELECT ri.*, ii.name, ii.item_type FROM refund_items ri JOIN invoice_items ii ON ii.id=ri.invoice_item_id WHERE ri.refund_id=?', refundId);
+    return { refund: out, invoice: getInvoiceDetail(user, refund.invoice_id) };
+  });
+}
+
+export function rejectRefund(user, refundId, reasonRaw = '') {
+  if (!hasPerm(user, 'pos.refund.approve')) throw new HttpError(403, 'لا تملكين صلاحية رفض الاستردادات');
+  return tx(() => {
+    const refund = get('SELECT * FROM refunds WHERE id=?', refundId);
+    if (!refund) throw new HttpError(404, 'طلب الاسترداد غير موجود');
+    if (refund.status !== 'pending') throw new HttpError(409, 'طلب الاسترداد ليس معلقًا', 'refund_not_pending');
+    if (refund.created_by === user.id) throw new HttpError(403, 'لا يمكن رفض طلب استرداد أنشأتِه بنفسك', 'self_approval_forbidden');
+    const reason = String(reasonRaw || '').trim();
+    if (reason.length < 2) throw new HttpError(400, 'اكتبي سبب رفض الاسترداد');
+    run("UPDATE refunds SET status='rejected', rejected_by=?, rejected_at=?, rejection_reason=? WHERE id=? AND status='pending'", user.id, nowLocal(), reason, refundId);
+    audit(user.id, 'invoice.refund_rejected', 'refund', refundId, { invoice_id: refund.invoice_id, amount: refund.amount, reason, requested_by: refund.created_by });
+    return { id: refundId, status: 'rejected' };
   });
 }

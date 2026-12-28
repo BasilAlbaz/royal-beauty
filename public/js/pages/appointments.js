@@ -208,7 +208,7 @@ export async function render(el, ctx) {
     }).join('');
 
     const infoBar = `<div class="cal-legend">
-      <span><i class="lg lg-pending"></i>بانتظار التأكيد</span><span><i class="lg lg-confirmed"></i>مؤكد</span><span><i class="lg lg-arrived"></i>وصلت</span><span><i class="lg lg-in_progress"></i>جاري التنفيذ</span><span><i class="lg lg-completed"></i>مكتمل</span><span><i class="lg lg-off"></i>ملغي / لم يحضر</span>
+      <span><i class="lgd lg-pending"></i>بانتظار التأكيد</span><span><i class="lgd lg-confirmed"></i>مؤكد</span><span><i class="lgd lg-arrived"></i>وصلت</span><span><i class="lgd lg-in_progress"></i>جاري التنفيذ</span><span><i class="lgd lg-completed"></i>مكتمل</span><span><i class="lgd lg-off"></i>ملغي / لم يحضر</span>
       ${can('appointments.manage') ? `<span class="muted">${icon('info', 13)} اضغطي على أي مساحة فارغة لإضافة حجز في نفس الوقت</span>` : ''}
     </div>`;
     body.innerHTML = `${infoBar}<div class="cal-headwrap">${head}</div><div class="cal-scroll" id="cal-scroll"><div class="cal-grid" style="--cols:${cols.length}">${timeCol}<div class="cal-cols">${colHtml}</div></div></div>`;

@@ -52,8 +52,8 @@ export default function register(r) {
         data.sku, data.barcode, data.name, data.kind, data.category, data.unit, data.cost_price, data.sale_price, openingQty, data.reorder_level, data.expiry_date, data.is_active, nowLocal()
       );
       if (openingQty > 0) {
-        run('INSERT INTO stock_movements(product_id, type, qty, unit_cost, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?,?)',
-          res.id, 'opening', openingQty, data.cost_price, 'OPENING', 'رصيد افتتاحي عند إنشاء المنتج', ctx.user.id, nowLocal());
+        run('INSERT INTO stock_movements(product_id, type, qty, unit_cost, cost_snapshot, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+          res.id, 'opening', openingQty, data.cost_price, data.cost_price, 'OPENING', 'رصيد افتتاحي عند إنشاء المنتج', ctx.user.id, nowLocal());
       }
       audit(ctx.user.id, 'product.created', 'product', res.id, { name: data.name, sku: data.sku, opening_qty: openingQty });
       return { id: res.id };
@@ -92,8 +92,9 @@ export default function register(r) {
       run('UPDATE products SET stock_qty = ?, expiry_date = ?, cost_price = ? WHERE id = ?',
         newStock, expiry, type === 'purchase' && unitCost > 0 ? unitCost : product.cost_price, productId);
       const ref = type === 'purchase' ? `PUR-${Date.now().toString().slice(-6)}` : `ADJ-${Date.now().toString().slice(-6)}`;
-      run('INSERT INTO stock_movements(product_id, type, qty, unit_cost, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?,?)',
-        productId, type, qty, type === 'purchase' ? (unitCost || product.cost_price) : null, ref, String(b.notes || (type === 'purchase' ? 'شراء مخزون' : '')).trim(), ctx.user.id, nowLocal());
+      const movementCost = type === 'purchase' ? (unitCost || product.cost_price) : product.cost_price;
+      run('INSERT INTO stock_movements(product_id, type, qty, unit_cost, cost_snapshot, reference, notes, user_id, created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+        productId, type, qty, type === 'purchase' ? movementCost : null, movementCost, ref, String(b.notes || (type === 'purchase' ? 'شراء مخزون' : '')).trim(), ctx.user.id, nowLocal());
       audit(ctx.user.id, `inventory.${type}`, 'product', productId, { name: product.name, qty, before: product.stock_qty, after: newStock, notes: b.notes || '' });
       return { id: productId, stock_qty: newStock };
     });

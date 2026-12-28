@@ -5,6 +5,7 @@
 
 # Local databases and their journal/backup files
 /data/
+/backups/
 *.db
 *.db-*
 *.sqlite

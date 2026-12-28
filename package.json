@@ -7,7 +7,12 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
-    "seed": "node --disable-warning=ExperimentalWarning server/seed.js --force"
+    "seed": "node --disable-warning=ExperimentalWarning server/seed.js --force",
+    "bootstrap-admin": "node --disable-warning=ExperimentalWarning scripts/bootstrap-admin.mjs",
+    "backup": "node --disable-warning=ExperimentalWarning scripts/backup-db.mjs",
+    "restore": "node --disable-warning=ExperimentalWarning scripts/restore-db.mjs",
+    "test:production": "node --disable-warning=ExperimentalWarning scripts/production-test.mjs",
+    "test:isolated": "node --disable-warning=ExperimentalWarning scripts/test-isolated.mjs"
   },
   "engines": {
     "node": ">=22.5.0"

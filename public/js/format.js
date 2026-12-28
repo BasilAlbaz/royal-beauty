@@ -30,7 +30,7 @@ export const ROLES = {
 };
 export const SOURCES = { phone: 'هاتف', whatsapp: 'واتساب', online: 'أونلاين', walk_in: 'حضور مباشر', instagram: 'إنستجرام', referrer: 'ترشيح', other: 'أخرى' };
 export const MOVE_TYPES = {
-  opening: 'رصيد افتتاحي', purchase: 'شراء / توريد', adjustment: 'تسوية جرد', sale: 'بيع', service_consumption: 'استهلاك خدمة', refund_return: 'مرتجع بيع'
+  opening: 'رصيد افتتاحي', purchase: 'شراء / توريد', purchase_return: 'مرتجع مشتريات', adjustment: 'تسوية جرد', sale: 'بيع', service_consumption: 'استهلاك خدمة', refund_return: 'مرتجع بيع'
 };
 export const PACKAGE_STATUS = {
   active: { label: 'نشطة', pill: 'green' }, exhausted: { label: 'منتهية الجلسات', pill: 'neutral' }, expired: { label: 'منتهية الصلاحية', pill: 'red' }
