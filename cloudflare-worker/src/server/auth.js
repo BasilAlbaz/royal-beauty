@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { all, get, run, tx } from './db-core.js';
-import { nowLocal, fmtDT } from './util.js';
+import { nowLocal, localWallFromMs } from './util.js';
 
 export const SESSION_TTL_HOURS = 12;
 export const MAX_SESSIONS_PER_USER = 5;
@@ -127,10 +127,9 @@ export function verifyPassword(password, stored) {
 
 export function createSession(userId, ttlHours = SESSION_TTL_HOURS, meta = {}) {
   const token = crypto.randomBytes(32).toString('hex');
-  const created = new Date();
-  const expires = new Date(created.getTime() + ttlHours * 3600 * 1000);
-  const createdStr = fmtDT(created);
-  const expiresStr = fmtDT(expires);
+  const createdMs = Date.now();
+  const createdStr = localWallFromMs(createdMs);
+  const expiresStr = localWallFromMs(createdMs + ttlHours * 3600 * 1000);
   const ip = String(meta.ip || '').slice(0, 64);
   const userAgent = String(meta.userAgent || '').slice(0, 300);
   tx(() => {
@@ -188,7 +187,7 @@ export function getUserByToken(token) {
   }
   if (!row.is_active) return null;
   // Track activity at most once per minute to avoid a write on every authenticated request.
-  const touchBefore = fmtDT(new Date(Date.now() - SESSION_TOUCH_MS));
+  const touchBefore = localWallFromMs(Date.now() - SESSION_TOUCH_MS);
   if (!row.last_seen_at || String(row.last_seen_at) <= touchBefore) {
     run('UPDATE sessions SET last_seen_at = ? WHERE token = ?', now, token);
   }

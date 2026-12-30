@@ -14,7 +14,35 @@ const p2 = (n) => String(n).padStart(2, '0');
 export function fmtDT(d) {
   return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
 }
-export function nowLocal() { return fmtDT(new Date()); }
+
+// The Workers runtime runs in UTC and does not honor process.env.TZ for Date getters, so the
+// current instant is converted explicitly into the center's IANA wall time (Africa/Cairo by default).
+// Stored business timestamps are always center-local "YYYY-MM-DDTHH:mm:ss" strings.
+let CENTER_TIME_ZONE = 'Africa/Cairo';
+export function setCenterTimeZone(tz) {
+  const value = String(tz || '').trim();
+  if (!value) return;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value }).format(new Date());
+    CENTER_TIME_ZONE = value;
+  } catch { /* keep the previous valid zone */ }
+}
+
+const wallPartsFormatter = () => new Intl.DateTimeFormat('en-US', {
+  timeZone: CENTER_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+});
+
+/** Convert an absolute epoch millisecond value to a center-local wall-time string. */
+export function localWallFromMs(ms) {
+  const map = {};
+  for (const part of wallPartsFormatter().formatToParts(new Date(ms))) map[part.type] = part.value;
+  let hour = Number(map.hour);
+  if (hour === 24) hour = 0; // ICU can emit 24 at midnight with hour12:false.
+  return `${map.year}-${map.month}-${map.day}T${p2(hour)}:${map.minute}:${map.second}`;
+}
+
+export function nowLocal() { return localWallFromMs(Date.now()); }
 export function todayLocal() { return nowLocal().slice(0, 10); }
 function validCalendarDate(date) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ''));

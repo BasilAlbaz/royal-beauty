@@ -3,7 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { setDbDriver, get, run, initSchema } from '../server/db-core.js';
 import { createRouter } from '../server/router.js';
 import { getUserByToken, hasPerm, hashPassword } from '../server/auth.js';
-import { HttpError, nowLocal } from '../server/util.js';
+import { HttpError, nowLocal, setCenterTimeZone } from '../server/util.js';
 import { resolveRequestOrigin } from '../server/request-meta.js';
 import { expireOnlineHolds } from '../server/logic/online-booking.js';
 
@@ -151,6 +151,7 @@ export class RoyalBeautyDBV2 extends DurableObject {
     super(ctx, env);
     this.env = env;
     this.lastSweepAt = 0;
+    setCenterTimeZone(env?.RB_TIME_ZONE || 'Africa/Cairo');
 
     const sqlStorage = ctx.storage.sql;
     let txDepth = 0;

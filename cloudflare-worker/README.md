@@ -52,6 +52,8 @@ Copy-Item -Recurse ..\public .\public
 
 `public/_headers` attaches the baseline security headers to static assets; API responses set the same headers in `src/worker/index.js`. Cookies are `HttpOnly; SameSite=Strict; Secure` on the HTTPS workers.dev origin, and cookie-authenticated mutations enforce the same-origin `Origin` check (`csrf_origin`).
 
+The Workers runtime runs in UTC, so `src/server/util.js` converts the current instant to center-local wall time with `Intl.DateTimeFormat` using `RB_TIME_ZONE` (default `Africa/Cairo`). All stored business timestamps remain center-local `YYYY-MM-DDTHH:mm:ss` strings, matching the Node edition.
+
 ## Custom domain
 
 The `*.workers.dev` URL works on the Cloudflare Free plan. To use the center's own domain, add the domain as a Cloudflare zone, then add a Worker Custom Domain (or route) in the Cloudflare dashboard / `wrangler` config. No tunnel or VM is needed for this Worker edition; the [Cloudflare Tunnel guide](../docs/deployment/cloudflare-tunnel.md) applies to the self-hosted Node + SQLite edition instead.
