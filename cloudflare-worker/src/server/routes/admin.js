@@ -3,7 +3,9 @@ import { ROLE_LABELS, hashPassword, publicUser, hasPerm, destroyUserSessions, li
 import { HttpError, nowLocal, todayLocal } from '../util.js';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-const MIN_PASSWORD_LENGTH = process.env.NODE_ENV === 'production' ? 16 : 6;
+// The hosted Worker is the production edition: strong passwords are always enforced
+// (the Workers bundler folds process.env.NODE_ENV to a non-production value).
+const MIN_PASSWORD_LENGTH = 16;
 
 function strongProductionPassword(password, username) {
   if (password.length < MIN_PASSWORD_LENGTH || password.toLowerCase().includes(username.toLowerCase())) return false;
@@ -41,8 +43,8 @@ function validateUserBody(body, existing = null) {
   }
   const password = b.password !== undefined ? String(b.password) : null;
   if (!existing && (!password || password.length < MIN_PASSWORD_LENGTH)) throw new HttpError(400, `كلمة المرور لازم تكون ${MIN_PASSWORD_LENGTH} أحرف على الأقل`);
-  if (process.env.NODE_ENV === 'production' && password && !strongProductionPassword(password, username)) {
-    throw new HttpError(400, 'كلمة المرور في الإنتاج يجب أن تكون 16 حرفًا على الأقل، وتضم ثلاثة أنواع من الأحرف، وألا تحتوي اسم المستخدم.');
+  if (password && !strongProductionPassword(password, username)) {
+    throw new HttpError(400, 'كلمة المرور يجب أن تكون 16 حرفًا على الأقل، وتضم ثلاثة أنواع من الأحرف (كبيرة وصغيرة ورقم ورمز)، وألا تحتوي اسم المستخدم.');
   }
   if (existing && password !== null && password !== '' && password.length < MIN_PASSWORD_LENGTH) throw new HttpError(400, `كلمة المرور لازم تكون ${MIN_PASSWORD_LENGTH} أحرف على الأقل`);
   return { username, full_name, role, is_active, employee_id, password };

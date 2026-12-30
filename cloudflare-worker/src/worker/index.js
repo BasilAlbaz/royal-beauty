@@ -313,8 +313,11 @@ export class RoyalBeautyDBV2 extends DurableObject {
 }
 
 // Retained only so the v1 migration class (the old demo namespace) remains a valid export.
-// The active ROYAL_BEAUTY_DB binding uses RoyalBeautyDBV2 with a fresh SQLite namespace.
 export class RoyalBeautyDB extends RoyalBeautyDBV2 {}
+
+// V3 is the pristine production namespace after final hardening (the V2 namespace only ever
+// held deployment-verification data). The active ROYAL_BEAUTY_DB binding points here.
+export class RoyalBeautyDBV3 extends RoyalBeautyDBV2 {}
 
 export default {
   async fetch(request, env) {

@@ -16,12 +16,13 @@
   },
   "durable_objects": {
     "bindings": [
-      { "name": "ROYAL_BEAUTY_DB", "class_name": "RoyalBeautyDBV2" }
+      { "name": "ROYAL_BEAUTY_DB", "class_name": "RoyalBeautyDBV3" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["RoyalBeautyDB"] },
-    { "tag": "v2", "new_sqlite_classes": ["RoyalBeautyDBV2"] }
+    { "tag": "v2", "new_sqlite_classes": ["RoyalBeautyDBV2"] },
+    { "tag": "v3", "new_sqlite_classes": ["RoyalBeautyDBV3"] }
   ],
   "vars": {
     "RB_TIME_ZONE": "Africa/Cairo",
