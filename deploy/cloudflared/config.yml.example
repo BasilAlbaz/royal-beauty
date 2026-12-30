@@ -1,0 +1,17 @@
+# Cloudflare Tunnel (locally-managed) for ROYAL BEAUTY.
+# Copy to /etc/cloudflared/config.yml after `cloudflared tunnel create royal-beauty`.
+# Replace <TUNNEL-UUID> with the UUID printed by that command and beauty.example.com
+# with the verified hostname whose DNS zone is active on Cloudflare.
+tunnel: <TUNNEL-UUID>
+credentials-file: /etc/cloudflared/<TUNNEL-UUID>.json
+
+ingress:
+  # The app listens on loopback only (RB_HOST=127.0.0.1); cloudflared is its sole ingress.
+  - hostname: beauty.example.com
+    service: http://127.0.0.1:4000
+    originRequest:
+      # Keep the public Host header: the app compares it with the browser Origin for CSRF checks.
+      # Use one canonical hostname; redirect any alias (for example www) at the Cloudflare edge.
+      httpHostHeader: beauty.example.com
+  # Anything that does not match the hostname above is refused by the connector itself.
+  - service: http_status:404

@@ -1,4 +1,4 @@
-// ROYAL BEAUTY — Demo data seeder (idempotent only when DB is empty; `--force` resets)
+// ROYAL BEAUTY — Demo data seeder. Opt-in only: `npm run seed` (development/test databases). Never runs in production.
 import { resetSchema, initSchema, run, get, all, tx, writeSetting, DEFAULT_SETTINGS, openRegisterSession } from './db.js';
 import { CONFIG } from './config.js';
 import { hashPassword } from './auth.js';
@@ -824,7 +824,7 @@ export function seedAll() {
   });
 }
 
-export function ensureSeeded() {
+function seedEmptyDatabase() {
   if (CONFIG.production) throw new Error('Automatic demo seeding is disabled in production. Use scripts/bootstrap-admin.mjs.');
   initSchema();
   const c = get('SELECT COUNT(*) AS c FROM users');
@@ -833,6 +833,15 @@ export function ensureSeeded() {
     return true;
   }
   return false;
+}
+
+// Demo data is never created automatically by the running application. It is only auto-seeded inside the
+// disposable test databases (NODE_ENV=test); everywhere else loading the demo requires the explicit
+// `npm run seed` command (which refuses to run in production).
+export function ensureSeeded() {
+  if (CONFIG.production) throw new Error('Automatic demo seeding is disabled in production. Use scripts/bootstrap-admin.mjs.');
+  if (process.env.NODE_ENV !== 'test') return false;
+  return seedEmptyDatabase();
 }
 
 const isCli = process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('server/seed.js');
@@ -846,7 +855,7 @@ if (isCli) {
     const counts = ['users', 'employees', 'services', 'customers', 'appointments', 'invoices', 'payments', 'products', 'attendance', 'leave_requests', 'payroll_runs'].map((t) => `${t}=${get(`SELECT COUNT(*) AS c FROM ${t}`).c}`).join(', ');
     console.log('ROYAL BEAUTY database seeded →', counts);
   } else {
-    const seeded = ensureSeeded();
+    const seeded = seedEmptyDatabase();
     console.log(seeded ? 'Database was empty → seeded.' : 'Database already has data (use --force to reset).');
   }
 }

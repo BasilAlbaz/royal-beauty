@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ROYAL BEAUTY — نظام إدارة مركز التجميل</title>
+  <meta name="description" content="ROYAL BEAUTY — نظام متكامل لإدارة مراكز التجميل: الحجوزات، العملاء، الكاشير، المخزون، المالية والتقارير.">
+  <meta name="theme-color" content="#12100E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2312100E'/%3E%3Ctext x='32' y='43' font-size='26' text-anchor='middle' fill='%23C6A15B' font-family='Georgia,serif' font-weight='bold'%3ERB%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/pages.css">
+  <link rel="stylesheet" href="/pages2.css">
+  <link rel="stylesheet" href="/pages3.css">
+  <link rel="stylesheet" href="/pages4.css">
+  <link rel="stylesheet" href="/pages5.css">
+</head>
+<body>
+  <div id="app">
+    <div class="boot">
+      <div class="boot-mark">RB</div>
+      <div class="boot-name">ROYAL BEAUTY</div>
+      <p>جارٍ تجهيز النظام…</p>
+    </div>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+  <div id="print-root"></div>
+  <noscript><div style="padding:40px;text-align:center;font-family:Tahoma">يتطلب نظام ROYAL BEAUTY تفعيل JavaScript في المتصفح.</div></noscript>
+  <script>
+    (() => {
+      const app = document.getElementById('app');
+      const showBootFailure = (title, message) => {
+        if (!app || !app.querySelector('.boot')) return;
+        app.innerHTML = `
+          <main dir="rtl" style="min-height:100vh;display:grid;place-items:center;padding:24px;background:#12100E;color:#FFFDF9;font:16px/1.8 'Segoe UI',Tahoma,sans-serif;text-align:center">
+            <section style="max-width:560px">
+              <div style="width:68px;height:68px;margin:0 auto 18px;border:1px solid #C6A15B;border-radius:50%;display:grid;place-items:center;color:#C6A15B;font:700 26px Georgia,serif">RB</div>
+              <div dir="ltr" style="font:700 20px Georgia,serif;letter-spacing:4px">ROYAL BEAUTY</div>
+              <h1 style="margin:20px 0 8px;font-size:22px">${title}</h1>
+              <p style="margin:0;color:#E7D6B3">${message}</p>
+              <p style="margin:18px 0 6px;color:#FFFDF9">من مجلد المشروع شغّلي:</p>
+              <code dir="ltr" style="display:inline-block;padding:7px 14px;border:1px solid #C6A15B;border-radius:8px;color:#E7D6B3">npm start</code>
+              <p style="margin:14px 0 0"><a href="http://localhost:4000" style="color:#E7D6B3">فتح النظام بعد تشغيل الخادم</a></p>
+            </section>
+          </main>`;
+      };
+
+      if (location.protocol === 'file:') {
+        showBootFailure('شغّلي النظام عبر الخادم', 'فتح index.html مباشرةً يمنع المتصفح من تحميل وحدات النظام والاتصال بقاعدة البيانات.');
+        return;
+      }
+
+      let bootTimer = setTimeout(() => {
+        showBootFailure('تعذّر بدء الواجهة', 'لم تكتمل تهيئة التطبيق. تأكدي من اتصال الخادم ثم أعيدي تحميل الصفحة.');
+      }, 15000);
+      window.__royalBootReady = () => {
+        clearTimeout(bootTimer);
+        bootTimer = null;
+      };
+
+      window.addEventListener('error', (event) => {
+        if (event.target instanceof HTMLScriptElement && event.target.type === 'module') {
+          console.error('[ROYAL BEAUTY] تعذّر تحميل وحدة الواجهة:', event.target.src);
+          showBootFailure('تعذّر تحميل الواجهة', 'تحققي من تشغيل الخادم وتوفّر ملف /js/app.js ثم أعيدي تحميل الصفحة.');
+        }
+      }, true);
+
+      const script = document.createElement('script');
+      script.type = 'module';
+      script.src = '/js/app.js';
+      script.onerror = () => showBootFailure('تعذّر تحميل الواجهة', 'تحققي من تشغيل الخادم وتوفّر ملف /js/app.js ثم أعيدي تحميل الصفحة.');
+      document.body.appendChild(script);
+    })();
+  </script>
+</body>
+</html>

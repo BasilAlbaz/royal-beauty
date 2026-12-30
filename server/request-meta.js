@@ -22,14 +22,20 @@ export function resolveClientIp(req) {
   const hops = trustedProxyHops();
   if (!hops) return socketIp || 'unknown';
 
+  // Nginx overwrites X-Real-IP; Cloudflare strips client-supplied X-Real-IP and sets CF-Connecting-IP itself.
   const realIp = String(req?.headers?.['x-real-ip'] || '').trim();
   if (realIp && !realIp.includes(',') && isPlainIp(realIp)) return realIp;
+
+  const cfIp = String(req?.headers?.['cf-connecting-ip'] || '').trim();
+  if (cfIp && !cfIp.includes(',') && isPlainIp(cfIp)) return cfIp;
 
   const forwarded = String(req?.headers?.['x-forwarded-for'] || '').trim();
   if (!forwarded) return socketIp || 'unknown';
   const parts = forwarded.split(',').map((v) => v.trim()).filter(Boolean);
-  const index = Math.max(0, parts.length - hops - 1);
-  const candidate = parts[index] || parts[0] || '';
+  // Each trusted proxy appends one address. Anything to the left of the trusted chain is client-supplied
+  // (for example a spoofed X-Forwarded-For that Cloudflare appends the real client IP to).
+  const index = Math.max(0, parts.length - hops);
+  const candidate = parts[index] || '';
   return isPlainIp(candidate) ? candidate : (socketIp || 'unknown');
 }
 

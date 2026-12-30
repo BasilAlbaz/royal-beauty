@@ -38,7 +38,8 @@ const oldTrust = process.env.RB_TRUST_PROXY_HOPS;
 delete process.env.RB_TRUST_PROXY_HOPS;
 check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-forwarded-for': '203.0.113.10' } }) === '10.0.0.5', 'proxy forwarding is ignored by default');
 process.env.RB_TRUST_PROXY_HOPS = '1';
-check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-forwarded-for': '203.0.113.10, 10.0.0.5' } }) === '203.0.113.10', 'trusted proxy resolves the real client IP');
+check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-forwarded-for': '203.0.113.10' } }) === '203.0.113.10', 'trusted proxy resolves the real client IP');
+check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-forwarded-for': '198.51.100.99, 203.0.113.10' } }) === '203.0.113.10', 'spoofed leftmost X-Forwarded-For entry is not trusted');
 check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-real-ip': '203.0.113.11' } }) === '203.0.113.11', 'trusted proxy accepts x-real-ip');
 if (oldTrust === undefined) delete process.env.RB_TRUST_PROXY_HOPS; else process.env.RB_TRUST_PROXY_HOPS = oldTrust;
 

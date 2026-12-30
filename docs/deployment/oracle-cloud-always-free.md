@@ -2,6 +2,8 @@
 
 This guide prepares a single Ubuntu VM deployment with Node.js, SQLite on a persistent OCI Block Volume, systemd, Nginx, and TLS. It does not create an OCI account or any cloud resources. Do not place customer data in the GitHub repository, demo seed, shell history, or support tickets.
 
+> **Cloudflare Tunnel variant:** to expose the app through Cloudflare instead of public Nginx, reuse sections 1–5 and 7–8 of this guide but skip section 6, keep ports 80/443 closed, and follow [Cloudflare Tunnel deployment](cloudflare-tunnel.md) for the `cloudflared` connector, DNS and Cloudflare zone settings. The app keeps `RB_TRUST_PROXY_HOPS=1` because the single connector is one trusted proxy hop.
+
 ## Free-tier limits and account caveats
 
 OCI's published Always Free offers are limited to the tenancy's home region. The current official limits include up to 2 total Ampere A1 OCPUs and 12 GB memory, plus 200 GB of combined boot- and block-volume storage and five combined boot/block volume backups. Default VM boot-volume sizes consume part of the 200 GB. Capacity can be unavailable in a home region, and an Always Free instance may be reclaimed after seven days if OCI's published CPU, network, and (for A1) memory utilization thresholds are all below 20%. These resources are not an SLA or a guarantee of uninterrupted free hosting.
@@ -14,9 +16,9 @@ Sources: [OCI Free Tier](https://docs.oracle.com/en-us/iaas/Content/FreeTier/fre
 
 The owner must create an Always Free-eligible VM in the home region and verify the selected shape, boot volume, and estimated cost in the Console before confirming. Free capacity is not guaranteed.
 
-Use an SSH key and disable password-based SSH. In the VCN security list or, preferably, an NSG, allow inbound TCP 22 only from the administrator's fixed IP; allow TCP 80 and 443 for the public website. Do **not** open port 4000. Keep outbound DNS, HTTPS, and operating-system update access available. Verify host firewall rules separately; OCI network rules and the VM firewall are distinct controls.
+Use an SSH key and disable password-based SSH. In the VCN security list or, preferably, an NSG, allow inbound TCP 22 only from the administrator's fixed IP; allow TCP 80 and 443 for the public website (skip 80/443 when using the [Cloudflare Tunnel variant](cloudflare-tunnel.md), where the connector only makes outbound connections). Do **not** open port 4000. Keep outbound DNS, HTTPS, and operating-system update access available. Verify host firewall rules separately; OCI network rules and the VM firewall are distinct controls.
 
-The app binds only to `127.0.0.1` in production. Nginx is its only intended public ingress. The app does not enable CORS: the browser SPA is served from the same origin and authenticates with an `HttpOnly`, `SameSite=Strict` session cookie (`Secure` in production; the login response never contains the token). Mutating requests using that cookie are rejected when an `Origin` header is present and does not match the server origin. Nginx overwrites `Host`, `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto`; the app ignores forwarded values unless `RB_TRUST_PROXY_HOPS` is set (use `RB_TRUST_PROXY_HOPS=1` for the bundled single-Nginx setup) so it can resolve the real client IP and the public `https://` origin for CSRF checks behind TLS termination.
+The app binds only to `127.0.0.1` in production. Nginx is its only intended public ingress (in the Cloudflare Tunnel variant, the single `cloudflared` connector on the same host replaces Nginx). The app does not enable CORS: the browser SPA is served from the same origin and authenticates with an `HttpOnly`, `SameSite=Strict` session cookie (`Secure` in production; the login response never contains the token). Mutating requests using that cookie are rejected when an `Origin` header is present and does not match the server origin. Nginx overwrites `Host`, `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto`; the app ignores forwarded values unless `RB_TRUST_PROXY_HOPS` is set (use `RB_TRUST_PROXY_HOPS=1` for the bundled single-Nginx setup) so it can resolve the real client IP and the public `https://` origin for CSRF checks behind TLS termination.
 
 Source: [OCI security rules](https://docs.oracle.com/en-us/iaas/Content/Network/Concepts/securityrules.htm).
 
@@ -112,6 +114,8 @@ The service runs as `royalbeauty`, restarts on failure, drains requests and chec
 
 ## 6. Configure Nginx and TLS
 
+**Using Cloudflare Tunnel instead?** Skip this section, keep TCP 80/443 closed and do not install Nginx in front of the app: follow [Cloudflare Tunnel deployment](cloudflare-tunnel.md) instead. Running both Nginx and `cloudflared` would add a second proxy hop and requires a different `RB_TRUST_PROXY_HOPS` value.
+
 Point the domain's DNS A record to the VM's public IP; add `www` only if it will also resolve there. First install `deploy/nginx/royal-beauty-acme.conf` as the site's HTTP-only ACME bootstrap config, create `/var/www/letsencrypt`, and validate/reload Nginx:
 
 ```sh
@@ -183,4 +187,4 @@ Check `systemctl status royal-beauty`, `journalctl -u royal-beauty`, `df -h`, `d
 - Owner must create and verify OCI, confirm the selected region/shape/storage are Always Free eligible, set up DNS/domain, SSH access, and a read-only GitHub deploy key.
 - A domain, backup retention/RPO/RTO, and encrypted off-instance backup destination are not chosen here.
 - This single VM and SQLite deployment is a small single-instance setup, not high availability. OCI Always Free is not an SLA; quota, capacity, verification requirements, idle reclamation, or policy changes can interrupt availability or incur cost if paid resources are selected.
-- Session tokens live only in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie (never in `localStorage` or login JSON), so page scripts cannot read them; a same-origin XSS could still act within the victim's session while it is open, so review any future template or dependency changes carefully. This preparation adds no Content Security Policy and is not a penetration test. Complete an independent security review and validate the final Nginx/browser behavior before storing real customer or health data.
+- Session tokens live only in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie (never in `localStorage` or login JSON), so page scripts cannot read them; a same-origin XSS could still act within the victim's session while it is open, so review any future template or dependency changes carefully. This preparation adds no Content Security Policy and is not a penetration test. Complete an independent security review and validate the final ingress (Nginx or Cloudflare Tunnel) and browser behavior before storing real customer or health data.

@@ -8,6 +8,7 @@
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
     "seed": "node --disable-warning=ExperimentalWarning server/seed.js --force",
+    "setup": "node --disable-warning=ExperimentalWarning scripts/setup-owner.mjs",
     "bootstrap-admin": "node --disable-warning=ExperimentalWarning scripts/bootstrap-admin.mjs",
     "backup": "node --disable-warning=ExperimentalWarning scripts/backup-db.mjs",
     "restore": "node --disable-warning=ExperimentalWarning scripts/restore-db.mjs",

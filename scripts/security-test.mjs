@@ -66,7 +66,25 @@ check(resolveRequestOrigin({ socket: {}, headers: { 'x-forwarded-proto': 'https'
 delete process.env.RB_TRUST_PROXY_HOPS;
 check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-forwarded-for': 'not-an-ip' } }) === '10.0.0.5',
   'malformed forwarded address falls back to the socket address');
+process.env.RB_TRUST_PROXY_HOPS = '1';
+check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-forwarded-for': '198.51.100.7, 203.0.113.9' } }) === '203.0.113.9',
+  'client-supplied X-Forwarded-For entries left of the trusted hop are ignored');
+check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'cf-connecting-ip': '203.0.113.10', 'x-forwarded-for': '198.51.100.7' } }) === '203.0.113.10',
+  'Cloudflare edge client IP header is honored behind a trusted proxy');
+check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-real-ip': '203.0.113.11', 'cf-connecting-ip': '198.51.100.7' } }) === '203.0.113.11',
+  'X-Real-IP set by the bundled Nginx proxy takes precedence');
+check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'cf-connecting-ip': 'not-an-ip', 'x-forwarded-for': '203.0.113.12' } }) === '203.0.113.12',
+  'malformed edge client IP header falls back to X-Forwarded-For');
+process.env.RB_TRUST_PROXY_HOPS = '2';
+check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-forwarded-for': '198.51.100.7, 203.0.113.9, 10.0.0.2' } }) === '203.0.113.9',
+  'two trusted hops resolve the client address from the right of X-Forwarded-For');
 if (oldHops === undefined) delete process.env.RB_TRUST_PROXY_HOPS; else process.env.RB_TRUST_PROXY_HOPS = oldHops;
+
+/* ---------- 1b. Baseline security headers are sent by the app itself (not only by Nginx) ---------- */
+const headerProbe = await fetch(BASE + '/healthz');
+check(headerProbe.headers.get('x-content-type-options') === 'nosniff' && headerProbe.headers.get('x-frame-options') === 'DENY'
+  && headerProbe.headers.get('referrer-policy') === 'strict-origin-when-cross-origin' && /camera=\(\)/.test(headerProbe.headers.get('permissions-policy') || ''),
+  'app responses carry baseline security headers without a reverse proxy');
 
 /* ---------- 2. Login JSON carries no token; cookie session restores after refresh ---------- */
 const first = await login('owner', { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/120.0', 'X-Real-IP': '203.0.113.50' });

@@ -1,16 +1,6 @@
 // Login screen
 import { api } from '../api.js';
 import { icon } from '../icons.js';
-import { esc } from '../format.js';
-
-const DEMO = [
-  ['owner', 'المالكة', 'كل الصلاحيات', 'crown'],
-  ['manager', 'مديرة المركز', 'كل الصلاحيات عدا المستخدمين', 'sparkles'],
-  ['reception', 'الاستقبال', 'الحجوزات والعميلات والكاشير', 'calendar'],
-  ['accountant', 'المحاسبة', 'المالية والتقارير والاسترداد', 'dollar'],
-  ['inventory', 'مسؤولة المخزون', 'المخزون والخدمات', 'box'],
-  ['mona', 'أخصائية', 'جدولها وعميلاتها فقط', 'scissors']
-];
 
 export function render(root, { onLoggedIn }) {
   root.innerHTML = `
@@ -42,7 +32,7 @@ export function render(root, { onLoggedIn }) {
         </div>
         <div class="field">
           <label for="lg-user">اسم المستخدم</label>
-          <div class="input-group">${icon('user', 17)}<input class="input" id="lg-user" name="username" type="text" autocomplete="username" placeholder="مثال: owner" autocapitalize="off" spellcheck="false" autofocus></div>
+          <div class="input-group">${icon('user', 17)}<input class="input" id="lg-user" name="username" type="text" autocomplete="username" placeholder="أدخلي اسم المستخدم" autocapitalize="off" spellcheck="false" autofocus></div>
         </div>
         <div class="field">
           <label for="lg-pass">كلمة المرور</label>
@@ -52,14 +42,6 @@ export function render(root, { onLoggedIn }) {
         </div>
         <div class="login-error hidden" id="login-error" role="alert"></div>
         <button type="submit" class="btn btn-primary btn-lg btn-block" id="lg-submit">دخول إلى النظام ${icon('arrow-left', 18)}</button>
-        <div class="login-divider"><span>أو ادخلي بحساب تجريبي</span></div>
-        <div class="demo-grid" id="demo-grid">
-          ${DEMO.map(([u, r, d, ic]) => `<button type="button" class="demo-item" data-user="${u}">
-            <span class="demo-ic">${icon(ic, 17)}</span>
-            <span class="demo-text"><b>${esc(r)}</b><span class="ltr">${u}</span></span>
-          </button>`).join('')}
-        </div>
-        <p class="login-hint">كلمة المرور الموحّدة للحسابات التجريبية <span class="kbd ltr">royal123</span></p>
       </form>
     </section>
   </div>`;
@@ -78,12 +60,6 @@ export function render(root, { onLoggedIn }) {
     root.querySelector('#lg-eye').innerHTML = icon(show ? 'eye-off' : 'eye', 17);
     passEl.focus();
   });
-  root.querySelectorAll('.demo-item').forEach((b) => b.addEventListener('click', () => {
-    userEl.value = b.dataset.user;
-    passEl.value = 'royal123';
-    hideErr();
-    passEl.focus();
-  }));
   [userEl, passEl].forEach((el) => el.addEventListener('input', hideErr));
 
   form.addEventListener('submit', async (e) => {

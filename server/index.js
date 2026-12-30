@@ -47,11 +47,14 @@ function assertProductionDatabase() {
 }
 
 let seededNow = false;
+let hasAccounts = false;
 if (CONFIG.production) {
   assertProductionDatabase();
+  hasAccounts = true;
 } else {
   initSchema();
   seededNow = ensureSeeded();
+  hasAccounts = !!get('SELECT id FROM users LIMIT 1');
 }
 
 const router = createRouter();
@@ -72,6 +75,19 @@ const MIME = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf'
 };
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
+};
+
+// Applied by the app itself so security headers do not depend on a reverse proxy (Nginx or Cloudflare Tunnel).
+function applySecurityHeaders(res) {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+  if (CONFIG.production) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+}
 
 function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
@@ -170,6 +186,7 @@ function serveStatic(req, res, pathname) {
 }
 
 const server = http.createServer(async (req, res) => {
+  applySecurityHeaders(res);
   try {
     const url = new URL(req.url, 'http://localhost');
     const pathname = decodeURIComponent(url.pathname);
@@ -202,8 +219,9 @@ server.listen(CONFIG.port, CONFIG.host, () => {
   console.log('  ✦ ROYAL BEAUTY — Beauty Center Management System');
   console.log('  ─────────────────────────────────────────────────');
   console.log(`  ➜  http://${CONFIG.host}:${CONFIG.port}`);
-  console.log(`  ➜  Database: ${seededNow ? 'new demo data seeded' : 'existing data loaded'}`);
-  if (!CONFIG.production) console.log('  ➜  Demo accounts (password: royal123): owner · manager · reception · accountant · inventory · mona · nour · salma · yasmin · rana · dina');
+  console.log(`  ➜  Database: ${seededNow ? 'new demo data seeded (test database)' : 'existing data loaded'}`);
+  if (seededNow) console.log('  ➜  Demo accounts (password: royal123): owner · manager · reception · accountant · inventory · mona · nour · salma · yasmin · rana · dina');
+  if (!CONFIG.production && !hasAccounts) console.log('  ➜  No accounts yet. Create the owner account with: npm run setup');
   console.log('');
 });
 

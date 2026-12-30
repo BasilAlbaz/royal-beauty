@@ -77,6 +77,9 @@ const appSource = await readFile(new URL('../public/js/app.js', import.meta.url)
 assert.doesNotMatch(appSource, /if \(!getToken\(\)\)/, 'boot must restore a cookie session instead of checking localStorage');
 assert.match(appSource, /cleanupPage/, 'route changes must invoke page cleanup callbacks');
 
+const loginSource = await readFile(new URL('../public/js/pages/login.js', import.meta.url), 'utf8');
+assert.doesNotMatch(loginSource, /royal123|demo-item|demo-grid|حساب تجريبي/, 'login screen must not expose demo accounts or the demo password');
+
 const settingsSource = await readFile(new URL('../public/js/pages/settings.js', import.meta.url), 'utf8');
 assert.match(settingsSource, /s\.device/, 'session management modal must show device metadata');
 assert.match(settingsSource, /s\.last_seen_at/, 'session management modal must show last-seen time');
