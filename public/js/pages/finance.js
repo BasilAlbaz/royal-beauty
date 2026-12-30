@@ -5,7 +5,7 @@ import { qs, qsa, pageHead, loadingBlock, errorBlock, emptyState, openModal, toa
 import { icon } from '../icons.js';
 import { areaChart, barList } from '../charts.js';
 import {
-  esc, money, moneyK, fmtDate, fmtDateTime, fmtTime, todayStr, addDaysStr, downloadCSV, METHODS, PAY_TYPES, EXPENSE_CATEGORIES, parseDT
+  esc, money, moneyK, fmtDate, fmtDateTime, fmtTime, todayStr, nowStr, addDaysStr, downloadCSV, METHODS, PAY_TYPES, EXPENSE_CATEGORIES, parseDT
 } from '../format.js';
 
 const METHOD_COLORS = { cash: '#C6A15B', card: '#4A7FB0', wallet: '#7C5FB5', transfer: '#3A946D' };
@@ -42,6 +42,24 @@ export async function render(el, ctx) {
   if (canApproveExpenses || canApproveRefunds) tabs.push(['approvals', 'الاعتمادات المالية', 'check-circle']);
   if (canManagePeriods) tabs.push(['periods', 'قفل الفترات', 'lock']);
   let tab = tabs.some((t) => t[0] === ctx.query.tab) ? ctx.query.tab : tabs[0][0];
+  let approvalsView = 'pending';
+  let approvalsData = null;
+  let approvalsSync = { at: '', error: '' };
+  let approvalsTimer = null;
+
+  function stopApprovalsAuto() {
+    if (approvalsTimer) { clearInterval(approvalsTimer); approvalsTimer = null; }
+  }
+  function startApprovalsAuto() {
+    stopApprovalsAuto();
+    approvalsTimer = setInterval(() => {
+      if (tab !== 'approvals' || document.hidden) return;
+      const body = qs('#fin-body');
+      if (!body || !document.body.contains(body)) { stopApprovalsAuto(); return; }
+      loadApprovals({ silent: true });
+    }, 30000);
+  }
+  el._financeCleanup = stopApprovalsAuto;
 
   const st = {
     preset: '30d', from: addDaysStr(todayStr(), -29), to: todayStr(),
@@ -66,6 +84,7 @@ export async function render(el, ctx) {
   await paintTab();
 
   function paintTab() {
+    if (tab !== 'approvals') stopApprovalsAuto();
     if (tab === 'overview') loadOverview();
     else if (tab === 'transactions') loadTransactions();
     else if (tab === 'register') loadRegister();
@@ -476,26 +495,48 @@ export async function render(el, ctx) {
     }, loadPeriods)));
   }
 
-  async function loadApprovals() {
+  function updateApprovalsSync() {
+    const el = qs('#fin-ap-sync');
+    if (!el) return;
+    const err = approvalsSync.error ? ` · <span class="red-txt">تعذر التحديث: ${esc(approvalsSync.error)}</span>` : '';
+    el.innerHTML = `${icon('refresh', 13)} آخر تحديث: ${esc(approvalsSync.at ? fmtTime(approvalsSync.at) : '—')}${err}`;
+  }
+
+  async function loadApprovals({ silent = false } = {}) {
     const body = qs('#fin-body');
-    if (!body) return;
-    body.innerHTML = loadingBlock();
+    if (!body || tab !== 'approvals') return;
+    if (!silent) body.innerHTML = loadingBlock();
     try {
       const d = await api.get('/api/finance/approvals');
+      if (tab !== 'approvals') return;
+      approvalsData = d;
+      approvalsSync = { at: nowStr(), error: '' };
       paintApprovals(d);
-    } catch (e) { body.innerHTML = errorBlock(e.message, 'fin-approval-retry'); qs('#fin-approval-retry')?.addEventListener('click', loadApprovals); }
+      startApprovalsAuto();
+    } catch (e) {
+      if (tab !== 'approvals') return;
+      if (silent && approvalsData) {
+        // Keep the last list on screen and surface the failure next to the sync time.
+        approvalsSync = { ...approvalsSync, error: e.message || 'تعذر تحديث الاعتمادات' };
+        updateApprovalsSync();
+      } else {
+        body.innerHTML = errorBlock(e.message, 'fin-approval-retry');
+        qs('#fin-approval-retry')?.addEventListener('click', () => loadApprovals());
+      }
+    }
   }
 
   function paintApprovals(d) {
     const body = qs('#fin-body');
+    if (!body) return;
     const expenses = d.expenses || [], refunds = d.refunds || [];
     const history = d.history || { expenses: [], refunds: [] };
-    let approvalView = 'pending';
 
     const renderPending = () => {
       const expenseHtml = expenses.map((x) => {
         const wait = approvalWait(x.created_at, d.server_now);
-        return `<article class="fin-approval-card ${wait.overdue ? 'overdue' : ''}">
+        const overdue = typeof x.overdue === 'boolean' ? x.overdue : wait.overdue;
+        return `<article class="fin-approval-card ${overdue ? 'overdue' : ''}">
           <div class="fin-ap-head"><span class="pill pill-amber no-dot">مصروف يحتاج اعتمادًا</span><b class="num">${money(x.amount)}</b></div>
           <h3>${esc(x.category)} — ${esc(x.description)}</h3>
           <div class="fin-ap-meta">
@@ -504,14 +545,15 @@ export async function render(el, ctx) {
             <span>${icon('user', 13)} طلبته: ${esc(x.created_by_name || '—')}</span>
             <span>${icon('clock', 13)} ${esc(fmtDateTime(x.created_at))}</span>
           </div>
-          <div class="fin-ap-wait ${wait.overdue ? 'overdue' : ''}">${icon(wait.overdue ? 'alert' : 'clock', 14)} ${esc(wait.label)}${wait.overdue ? ' · تجاوز مهلة المراجعة' : ''}</div>
+          <div class="fin-ap-wait ${overdue ? 'overdue' : ''}">${icon(overdue ? 'alert' : 'clock', 14)} ${esc(wait.label)}${overdue ? ' · تجاوز مهلة المراجعة' : ''}</div>
           ${x.created_by === store.user?.id ? '<div class="notice info mt-12">لا يمكنك اعتماد طلب أنشأتِه بنفسك؛ يلزم مستخدم مخوّل آخر.</div>' : `<div class="fin-ap-actions"><button class="btn btn-primary btn-sm" data-exp-approve="${x.id}">${icon('check', 14)} اعتماد المصروف</button><button class="btn btn-ghost btn-sm fin-ap-danger" data-exp-reject="${x.id}">${icon('x', 14)} رفض المصروف</button></div>`}
         </article>`;
       }).join('');
 
       const refundHtml = refunds.map((r) => {
         const wait = approvalWait(r.created_at, d.server_now);
-        return `<article class="fin-approval-card refund ${wait.overdue ? 'overdue' : ''}">
+        const overdue = typeof r.overdue === 'boolean' ? r.overdue : wait.overdue;
+        return `<article class="fin-approval-card refund ${overdue ? 'overdue' : ''}">
           <div class="fin-ap-head"><span class="pill pill-purple no-dot">طلب استرداد</span><b class="num red-txt">${money(r.amount)}</b></div>
           <h3>فاتورة <span class="num ltr">${esc(r.invoice_number)}</span> — ${esc(r.customer_name || 'عميلة نقدية')}</h3>
           <div class="fin-ap-meta">
@@ -520,7 +562,7 @@ export async function render(el, ctx) {
             <span>طلبته ${esc(r.created_by_name || '—')}</span>
             <span>${esc(fmtDateTime(r.created_at))}</span>
           </div>
-          <div class="fin-ap-wait ${wait.overdue ? 'overdue' : ''}">${icon(wait.overdue ? 'alert' : 'clock', 14)} ${esc(wait.label)}${wait.overdue ? ' · تجاوز مهلة المراجعة' : ''}</div>
+          <div class="fin-ap-wait ${overdue ? 'overdue' : ''}">${icon(overdue ? 'alert' : 'clock', 14)} ${esc(wait.label)}${overdue ? ' · تجاوز مهلة المراجعة' : ''}</div>
           <div class="fin-ap-lines">${(r.items || []).map((it) => `<div><span>${esc(it.name)} · كمية ${esc(it.qty)}</span><b class="num">${money(it.amount)}</b></div>`).join('')}</div>
           ${r.created_by === store.user?.id ? '<div class="notice info mt-12">لا يمكنك اعتماد طلب استرداد أنشأتِه بنفسك — نحتاج اعتماد مستخدم آخر.</div>' : `<div class="fin-ap-actions"><button class="btn btn-primary btn-sm" data-ref-approve="${r.id}">${icon('check', 14)} اعتماد وتنفيذ الاسترداد</button><button class="btn btn-ghost btn-sm fin-ap-danger" data-ref-reject="${r.id}">${icon('x', 14)} رفض الاسترداد</button></div>`}
         </article>`;
@@ -540,13 +582,14 @@ export async function render(el, ctx) {
     };
 
     const total = expenses.length + refunds.length;
-    body.innerHTML = `<div class="fin-approval-toolbar"><div class="segmented gold" id="fin-ap-view"><button data-view="pending" class="active">بانتظار القرار (${total})</button><button data-view="history">السجل السابق</button></div></div><div id="fin-ap-content">${renderPending()}</div>`;
+    body.innerHTML = `<div class="fin-approval-toolbar"><div class="segmented gold" id="fin-ap-view"><button data-view="pending" class="${approvalsView === 'pending' ? 'active' : ''}">بانتظار القرار (${total})</button><button data-view="history" class="${approvalsView === 'history' ? 'active' : ''}">السجل السابق</button></div><span id="fin-ap-sync" class="small muted fin-ap-sync"></span></div><div id="fin-ap-content">${approvalsView === 'pending' ? renderPending() : renderHistory()}</div>`;
+    updateApprovalsSync();
 
     qs('#fin-ap-view', body).addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      approvalView = b.dataset.view;
+      approvalsView = b.dataset.view;
       qsa('#fin-ap-view button', body).forEach((x) => x.classList.toggle('active', x === b));
-      qs('#fin-ap-content', body).innerHTML = approvalView === 'pending' ? renderPending() : renderHistory();
+      qs('#fin-ap-content', body).innerHTML = approvalsView === 'pending' ? renderPending() : renderHistory();
       bindApprovalPendingEvents();
     });
 

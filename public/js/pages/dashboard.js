@@ -5,7 +5,7 @@ import { qs, pageHead, loadingBlock, errorBlock, emptyState, toastError } from '
 import { icon } from '../icons.js';
 import { areaChart } from '../charts.js';
 import {
-  esc, money, moneyK, fmtTime, fmtDateTime, fmtDate, timeRange, deltaHtml, dateFullAr, todayStr, avatarHtml, parseDT,
+  esc, money, moneyK, fmtTime, fmtDateTime, fmtDate, timeRange, deltaHtml, dateFullAr, todayStr, nowStr, avatarHtml, parseDT,
   APP_STATUS, INV_STATUS, WEEKDAYS_SHORT, to12h, pctChange
 } from '../format.js';
 import { openAppointmentDrawer, openInvoiceModal, invStatusPill, statusPill } from '../shared.js';
@@ -21,6 +21,7 @@ export async function render(el, ctx) {
   let loadSeq = 0;
   let approvalTimer = null;
   let approvalSummary = null;
+  let approvalSync = { at: '', error: '' };
   let detached = false;
   el._dashboardCleanup = () => { detached = true; if (approvalTimer) clearInterval(approvalTimer); };
 
@@ -50,13 +51,22 @@ export async function render(el, ctx) {
     body.innerHTML = loadingBlock();
     try {
       const canApprovals = can('finance.expense.approve') || can('pos.refund.approve');
-      const [d, approval] = await Promise.all([
+      const [dashResult, approvalResult] = await Promise.allSettled([
         api.get('/api/dashboard', { range }),
-        canApprovals ? api.get('/api/finance/approvals/summary').catch(() => null) : Promise.resolve(null)
+        canApprovals ? api.get('/api/finance/approvals/summary') : Promise.resolve(null)
       ]);
+      if (dashResult.status === 'rejected') throw dashResult.reason;
       if (requestSeq !== loadSeq || detached) return;
-      approvalSummary = approval;
-      renderDash(body, d, load, approvalSummary);
+      const d = dashResult.value;
+      if (canApprovals) {
+        if (approvalResult.status === 'fulfilled') {
+          approvalSummary = approvalResult.value;
+          approvalSync = { at: nowStr(), error: '' };
+        } else {
+          approvalSync = { ...approvalSync, error: approvalResult.reason?.message || 'تعذر تحميل ملخص الاعتمادات' };
+        }
+      }
+      renderDash(body, d, load, approvalSummary, approvalSync);
       if (approvalTimer) clearInterval(approvalTimer);
       approvalTimer = setInterval(() => {
         if (detached || document.hidden) return;
@@ -69,12 +79,20 @@ export async function render(el, ctx) {
     }
   };
 
+  // Refreshes only the approvals alert card; the dashboard data, selected range and scroll position stay intact.
   async function refreshApprovalSummary() {
     if (!(can('finance.expense.approve') || can('pos.refund.approve'))) return;
     try {
       approvalSummary = await api.get('/api/finance/approvals/summary');
-      await load();
-    } catch { /* keep the last known count until the next successful refresh */ }
+      approvalSync = { at: nowStr(), error: '' };
+    } catch (e) {
+      // Keep the last known counts and surface the refresh error next to the sync time.
+      approvalSync = { ...approvalSync, error: e?.message || 'تعذر تحديث الاعتمادات' };
+    }
+    if (detached) return;
+    const body = el.querySelector('#dash-body');
+    if (!body) return;
+    paintApprovalSlot(body, approvalSummary, approvalSync);
   }
 
   shell();
@@ -110,13 +128,26 @@ function bookingAlertHtml(count) {
   </a>`;
 }
 
-function bindApprovalAlert(root) {
-  root.querySelector('#dash-action-center')?.addEventListener('click', () => {
-    location.hash = '#/finance?tab=approvals';
-  });
+function approvalSyncHtml(sync) {
+  if (!(can('finance.expense.approve') || can('pos.refund.approve'))) return '';
+  const err = sync?.error ? ` · <span class="red-txt">تعذر التحديث: ${esc(sync.error)}</span>` : '';
+  return `<span class="tiny muted">${icon('refresh', 12)} آخر مزامنة للاعتمادات: ${esc(sync?.at ? fmtTime(sync.at) : '—')}${err}</span>`;
 }
 
-function renderDash(body, d, reload, approvalSummary = null) {
+function paintApprovalSlot(body, summary, sync) {
+  const slot = body.querySelector('#dash-approvals-slot');
+  const grid = body.querySelector('#dash-action-grid');
+  const syncEl = body.querySelector('#dash-approvals-sync');
+  const html = approvalAlertHtml(summary);
+  if (slot) slot.innerHTML = html;
+  if (grid) {
+    const hasBooking = grid.dataset.hasBooking === '1';
+    grid.style.display = (hasBooking || html) ? '' : 'none';
+  }
+  if (syncEl) syncEl.innerHTML = approvalSyncHtml(sync);
+}
+
+function renderDash(body, d, reload, approvalSummary = null, approvalSync = { at: '', error: '' }) {
   const finance = d.can.finance;
   const k = d.kpis;
   const u = store.user;
@@ -136,9 +167,11 @@ function renderDash(body, d, reload, approvalSummary = null) {
     </div>`;
 
   const bookingCard = can('appointments.manage') ? bookingAlertHtml(d.ops.pending_count) : '';
-  const actionCenter = (bookingCard || approvalAlertHtml(approvalSummary))
-    ? `<div class="dash-action-grid">${bookingCard}${approvalAlertHtml(approvalSummary)}</div>`
-    : '';
+  const approvalAlert = approvalAlertHtml(approvalSummary);
+  const actionCenter = `<div class="dash-action-grid" id="dash-action-grid" data-has-booking="${bookingCard ? '1' : ''}"${bookingCard || approvalAlert ? '' : ' style="display:none"'}>
+      ${bookingCard}<div id="dash-approvals-slot">${approvalAlert}</div>
+    </div>
+    <div id="dash-approvals-sync" class="dash-approval-sync"></div>`;
 
   const kpisHtml = finance ? `
     <div class="kpi-grid">
@@ -268,6 +301,7 @@ function renderDash(body, d, reload, approvalSummary = null) {
     <div class="dash-grid-3">${todayCard}${teamCard}</div>
     <div class="dash-grid-bottom">${latestCard}${stockCard}</div>`;
 
+  paintApprovalSlot(body, approvalSummary, approvalSync);
   // bindings
   body.querySelectorAll('[data-appt]').forEach((b) => b.addEventListener('click', () => openAppointmentDrawer(Number(b.dataset.appt), { onChanged: reload })));
   body.querySelectorAll('[data-inv]').forEach((b) => b.addEventListener('click', () => openInvoiceModal(Number(b.dataset.inv), { onChanged: reload })));

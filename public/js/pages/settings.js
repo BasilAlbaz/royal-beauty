@@ -260,13 +260,18 @@ export async function render(el, ctx) {
     let data = { sessions: [] };
     try { data = await api.get(`/api/users/${user.id}/sessions`); } catch (e) { toast(e.message, 'error'); return; }
     const rows = (data.sessions || []).map((s) => `
-      <div class="flex-between mb-8" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px">
-        <div><div class="bold num ltr">${esc(s.id)}</div><div class="small muted">بدأت: ${esc(fmtDateTime(s.created_at))}</div><div class="tiny muted">تنتهي: ${esc(fmtDateTime(s.expires_at))}</div></div>
+      <div class="flex-between mb-8" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;gap:10px;flex-wrap:wrap">
+        <div style="min-width:0;flex:1">
+          <div class="bold">${esc(s.device || 'جهاز غير معروف')} ${s.current ? '<span class="pill pill-green no-dot">هذه الجلسة</span>' : ''}</div>
+          <div class="small muted num ltr" style="text-align:right">${esc(s.id)} · IP: ${esc(s.ip || '—')}</div>
+          <div class="small muted">بدأت: ${esc(fmtDateTime(s.created_at))} · آخر نشاط: ${esc(fmtDateTime(s.last_seen_at || s.created_at))}</div>
+          <div class="tiny muted">تنتهي: ${esc(fmtDateTime(s.expires_at))}${s.user_agent ? ` · <span title="${esc(s.user_agent)}">${esc(s.user_agent.slice(0, 70))}${s.user_agent.length > 70 ? '…' : ''}</span>` : ''}</div>
+        </div>
         <button class="btn btn-danger btn-sm" data-term="${esc(s.id)}">${icon('x', 14)} إنهاء الجلسة</button>
       </div>`).join('') || '<div class="empty"><div class="small muted">لا توجد جلسات نشطة لهذا المستخدم.</div></div>';
     const mh = openModal({
       title: `جلسات المستخدم: ${user.full_name}`, en: 'Active Sessions', size: 'md',
-      body: `<div class="mb-12">يمكنك إنهاء جلسة محددة أو كل الجلسات؛ لن يستطيع المستخدم الاستمرار حتى يسجل الدخول من جديد.</div>${rows}`,
+      body: `<div class="mb-12">يمكن للمستخدم امتلاك 5 جلسات نشطة كحد أقصى (تُستبدل الأقدم تلقائيًا). يمكنك إنهاء جلسة محددة أو كل الجلسات؛ لن يستطيع المستخدم الاستمرار حتى يسجل الدخول من جديد.</div>${rows}`,
       footer: `<button class="btn btn-ghost" data-close>إغلاق</button><button class="btn btn-danger" id="us-revoke-all">${icon('logout', 15)} إنهاء جميع الجلسات</button>`
     });
     qs('[data-close]', mh.el)?.addEventListener('click', () => mh.close());

@@ -25,6 +25,7 @@ import registerResources from './routes/resources.js';
 import registerOnline from './routes/online.js';
 import registerAdmin from './routes/admin.js';
 import { expireOnlineHolds } from './logic/online-booking.js';
+import { resolveRequestOrigin } from './request-meta.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -120,9 +121,8 @@ async function handleApi(req, res, url, pathname) {
     if (!bearer && cookieToken && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) {
       const origin = String(req.headers.origin || '').trim();
       if (origin) {
-        let hostOrigin = null;
-        try { hostOrigin = new URL(req.headers.host ? `http://${req.headers.host}` : 'http://localhost').origin; } catch { hostOrigin = null; }
-        if (hostOrigin && origin !== hostOrigin) throw new HttpError(403, 'طلب غير موثوق من Origin خارجي', 'csrf_origin');
+        const expectedOrigin = resolveRequestOrigin(req);
+        if (expectedOrigin && origin !== expectedOrigin) throw new HttpError(403, 'طلب غير موثوق من Origin خارجي', 'csrf_origin');
       }
     }
     user = getUserByToken(token);

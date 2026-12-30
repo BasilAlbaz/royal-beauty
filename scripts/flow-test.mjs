@@ -2,8 +2,15 @@
 const BASE = process.env.RB_URL;
 if (!BASE || process.env.RB_ISOLATED_TEST !== '1') throw new Error('Run via npm run test:isolated; this suite mutates test data.');
 let token = '';
+let lastLoginToken = '';
 let failures = 0;
 let checks = 0;
+
+function tokenFromResponse(res) {
+  const cookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie') || ''];
+  for (const c of cookies) { const m = /(?:^|,\s*)rb_session=([^;]+)/.exec(c || ''); if (m && m[1]) return decodeURIComponent(m[1]); }
+  return '';
+}
 
 const pad = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -15,6 +22,7 @@ async function call(method, path, body, expect = 200) {
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined
   });
+  if (path === '/api/auth/login' && res.ok) lastLoginToken = tokenFromResponse(res);
   const txt = await res.text();
   let data = null;
   try { data = txt ? JSON.parse(txt) : null; } catch { data = txt; }
@@ -31,7 +39,8 @@ function check(cond, label, extra = '') {
 async function login(username) {
   token = '';
   const r = await call('POST', '/api/auth/login', { username, password: 'royal123' });
-  token = r.token;
+  token = lastLoginToken;
+  if (!token) throw new Error(`login ${username} did not set a session cookie`);
   return r;
 }
 
@@ -92,8 +101,9 @@ const dupInv = await call('POST', '/api/invoices', { ...invBody, request_id: 'du
 check(dupInv.code === 'already_invoiced', 'duplicate invoice for same appointment blocked');
 
 // ---------- 5. refund ----------
-const accountant = await call('POST', '/api/auth/login', { username: 'accountant', password: 'royal123' });
-token = accountant.token;
+await call('POST', '/api/auth/login', { username: 'accountant', password: 'royal123' });
+token = lastLoginToken;
+if (!token) throw new Error('login accountant did not set a session cookie');
 const ref = await call('POST', `/api/invoices/${inv.id}/refunds`, { reason: 'اختبار استرداد', method: 'cash', items: [{ item_id: inv.items[0].id, qty: 1 }] });
 check(ref.refund?.id && ref.refund.status === 'pending' && Number(ref.refund.amount) > 0, 'refund request created and held for approval ' + ref.refund?.number);
 const selfApprove = await call('POST', `/api/finance/refunds/${ref.refund.id}/approve`, {}, 403);

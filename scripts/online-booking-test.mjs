@@ -8,6 +8,11 @@ if (!BASE || process.env.RB_ISOLATED_TEST !== '1') throw new Error('Run via npm 
 const DB_FILE = path.join(process.env.RB_DATA_DIR, 'royal-beauty.db');
 
 let token = '', checks = 0, failures = 0;
+function tokenFromResponse(res) {
+  const cookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie') || ''];
+  for (const c of cookies) { const m = /(?:^|,\s*)rb_session=([^;]+)/.exec(c || ''); if (m && m[1]) return decodeURIComponent(m[1]); }
+  return '';
+}
 async function raw(method, p, body) {
   const r = await fetch(BASE + p, {
     method,
@@ -16,7 +21,7 @@ async function raw(method, p, body) {
   });
   const text = await r.text();
   let data; try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-  return { status: r.status, data };
+  return { status: r.status, data, cookieToken: tokenFromResponse(r) };
 }
 async function call(method, p, body, expected = 200) {
   const r = await raw(method, p, body);
@@ -40,8 +45,8 @@ if (oldTrust === undefined) delete process.env.RB_TRUST_PROXY_HOPS; else process
 async function login(username) {
   token = '';
   const r = await raw('POST', '/api/auth/login', { username, password: 'royal123' });
-  if (r.status !== 200) throw Error(`login ${username}: ${JSON.stringify(r.data)}`);
-  token = r.data.token;
+  if (r.status !== 200 || !r.cookieToken) throw Error(`login ${username}: ${JSON.stringify(r.data)}`);
+  token = r.cookieToken;
 }
 function dbRun(sql, ...params) {
   const d = new DatabaseSync(DB_FILE);

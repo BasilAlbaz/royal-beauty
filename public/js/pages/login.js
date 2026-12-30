@@ -96,8 +96,8 @@ export function render(root, { onLoggedIn }) {
     btn.disabled = true;
     btn.innerHTML = `<span class="spinner dark"></span><span>جارٍ التحقق…</span>`;
     try {
-      const res = await api.post('/api/auth/login', { username, password });
-      await onLoggedIn(res.token);
+      await api.post('/api/auth/login', { username, password });
+      await onLoggedIn();
     } catch (err) {
       showErr(err.message || 'تعذّر تسجيل الدخول');
       btn.disabled = false;

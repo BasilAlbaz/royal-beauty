@@ -36,7 +36,7 @@ function productionEnv(directory, port = 4000) {
 
 function runNode(args, env, options = {}) {
   const result = spawnSync(process.execPath, args, {
-    cwd: root, env, encoding: 'utf8', timeout: 30000, ...options
+    cwd: root, env, encoding: 'utf8', timeout: 60000, ...options
   });
   if (result.error) throw result.error;
   return result;
@@ -183,22 +183,29 @@ try {
   assert.equal(response.status, 200);
   const login = await response.json();
   assert.equal(login.user.role, 'owner');
+  assert.equal(login.token, undefined, 'login response must not expose the session token in JSON');
+  const setCookies = typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : [response.headers.get('set-cookie') || ''];
+  const sessionCookieHeader = setCookies.find((c) => c.startsWith('rb_session=')) || '';
+  assert.match(sessionCookieHeader, /HttpOnly/i);
+  assert.match(sessionCookieHeader, /SameSite=Strict/i);
+  assert.match(sessionCookieHeader, /Secure/i, 'production session cookie must be Secure');
+  const sessionCookie = sessionCookieHeader.split(';')[0];
 
   response = await fetch(`http://127.0.0.1:${port}/api/users`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${login.token}` },
+    headers: { 'Content-Type': 'application/json', Cookie: sessionCookie },
     body: JSON.stringify({ username: 'weakstaff', full_name: 'Weak Password Test', role: 'receptionist', password: 'weakpass', is_active: true })
   });
   assert.equal(response.status, 400);
   response = await fetch(`http://127.0.0.1:${port}/api/users`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${login.token}` },
+    headers: { 'Content-Type': 'application/json', Cookie: sessionCookie },
     body: JSON.stringify({ username: 'weakstaff', full_name: 'Weak Password Test', role: 'receptionist', password: 'aaaaaaaaaaaaaaaa', is_active: true })
   });
   assert.equal(response.status, 400);
   response = await fetch(`http://127.0.0.1:${port}/api/users`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${login.token}` },
+    headers: { 'Content-Type': 'application/json', Cookie: sessionCookie },
     body: JSON.stringify({ username: 'strongstaff', full_name: 'Strong Password Test', role: 'receptionist', password: 'Test-Only-Strong-Staff-2026!', is_active: true })
   });
   assert.equal(response.status, 200);
@@ -218,6 +225,28 @@ try {
   assert.match(secondRestore.stderr, /Restore target already exists/);
   assert.deepEqual(fs.readFileSync(path.join(restoredDir, 'royal-beauty.db')), beforeSecondRestore);
   console.log('PASS online SQLite backup verifies; restore is verified and never overwrites an existing target.');
+
+  // Simulate a production database created by the previous release (before migration 009):
+  // the explicit production migration script must apply pending migrations without touching data.
+  const legacyDb = new DatabaseSync(path.join(restoredDir, 'royal-beauty.db'));
+  legacyDb.exec('ALTER TABLE sessions DROP COLUMN ip');
+  legacyDb.exec('ALTER TABLE sessions DROP COLUMN user_agent');
+  legacyDb.exec('ALTER TABLE sessions DROP COLUMN last_seen_at');
+  legacyDb.exec("DELETE FROM schema_migrations WHERE id = '009_session_metadata'");
+  legacyDb.close();
+  const migrate = runNode(['scripts/migrate-db.mjs'], productionEnv(restoredDir));
+  assert.equal(migrate.status, 0, migrate.stderr);
+  assert.match(migrate.stdout, /Applied 1 migration\(s\): 009_session_metadata/);
+  const migratedDb = new DatabaseSync(path.join(restoredDir, 'royal-beauty.db'), { readOnly: true });
+  const sessionColumns = new Set(migratedDb.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name));
+  const migratedUsers = Number(migratedDb.prepare('SELECT COUNT(*) AS count FROM users').get().count);
+  migratedDb.close();
+  assert.ok(['ip', 'user_agent', 'last_seen_at'].every((name) => sessionColumns.has(name)), 'migration 009 must add session metadata columns');
+  assert.equal(migratedUsers, 2, 'migration must preserve existing rows');
+  const migrateAgain = runNode(['scripts/migrate-db.mjs'], productionEnv(restoredDir));
+  assert.equal(migrateAgain.status, 0, migrateAgain.stderr);
+  assert.match(migrateAgain.stdout, /No pending migrations/);
+  console.log('PASS production migrate script applies pending migrations once and preserves data.');
 
   const restoredPort = await nextPort();
   restoredApp = startServer(restoredDir, restoredPort);

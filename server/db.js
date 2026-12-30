@@ -269,7 +269,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,
+  ip TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
+  last_seen_at TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS login_attempts (
   key TEXT PRIMARY KEY,
@@ -651,6 +654,20 @@ export const MIGRATIONS = [
         locked_until TEXT NOT NULL DEFAULT '',
         updated_at TEXT NOT NULL
       );`);
+    }
+  },
+  {
+    id: '009_session_metadata',
+    up() {
+      const columns = [
+        ['ip', "TEXT NOT NULL DEFAULT ''"],
+        ['user_agent', "TEXT NOT NULL DEFAULT ''"],
+        ['last_seen_at', "TEXT NOT NULL DEFAULT ''"]
+      ];
+      for (const [name, ddl] of columns) {
+        if (!hasColumn('sessions', name)) db.exec(`ALTER TABLE sessions ADD COLUMN ${name} ${ddl}`);
+      }
+      run("UPDATE sessions SET last_seen_at = created_at WHERE last_seen_at IS NULL OR last_seen_at = ''");
     }
   }
 ];

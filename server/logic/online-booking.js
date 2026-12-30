@@ -9,6 +9,8 @@ import {
 } from '../util.js';
 import * as A from './appointments.js';
 import { nextCustomerCode } from './numbers.js';
+import { resolveClientIp } from '../request-meta.js';
+export { resolveClientIp };
 
 export const HOLD_EXPIRED_REASON = 'انتهاء مهلة تأكيد الحجز الإلكتروني';
 
@@ -55,33 +57,6 @@ function hitKey(key, limit, windowMs) {
     for (const [k, v] of buckets) { if (!v.length || v[v.length - 1] <= now - 3600000) buckets.delete(k); }
   }
 }
-export function resolveClientIp(req) {
-  const socketIp = String(req?.socket?.remoteAddress || '').trim();
-  const hops = Math.max(0, Number(process.env.RB_TRUST_PROXY_HOPS || 0));
-  if (!hops) return socketIp || 'unknown';
-
-  const realIp = String(req?.headers?.['x-real-ip'] || '').trim();
-  if (realIp && !realIp.includes(',') && isPlainIp(realIp)) return realIp;
-
-  const forwarded = String(req?.headers?.['x-forwarded-for'] || '').trim();
-  if (!forwarded) return socketIp || 'unknown';
-  const parts = forwarded.split(',').map((v) => v.trim()).filter(Boolean);
-  const index = Math.max(0, parts.length - hops - 1);
-  const candidate = parts[index] || parts[0] || ''
-  return isPlainIp(candidate) ? candidate : (socketIp || 'unknown');
-}
-
-function isPlainIp(value) {
-  const v = String(value || '').trim();
-  if (!v) return false;
-  if (v.includes(':')) {
-    // Accept a normalized IPv6 address, including scoped/link-local addresses, but exclude URL/port payloads.
-    return /^[0-9A-Fa-f:.]+(?:%[0-9A-Za-z_.-]+)?$/.test(v);
-  }
-  const octets = v.split('.');
-  return octets.length === 4 && octets.every((x) => /^\d{1,3}$/.test(x) && Number(x) >= 0 && Number(x) <= 255);
-}
-
 function hit(req, scope, limit, windowMs) {
   const ip = resolveClientIp(req);
   hitKey(`${scope}:${ip}`, limit, windowMs);

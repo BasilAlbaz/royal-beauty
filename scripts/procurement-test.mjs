@@ -12,6 +12,12 @@ const addDaysStr = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.
 const close2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const sumBy = (arr, fn) => close2(arr.reduce((s, x) => s + Number(fn(x) || 0), 0));
 
+function tokenFromResponse(res) {
+  const cookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie') || ''];
+  for (const c of cookies) { const m = /(?:^|,\s*)rb_session=([^;]+)/.exec(c || ''); if (m && m[1]) return decodeURIComponent(m[1]); }
+  return '';
+}
+
 async function raw(method, path, body) {
   const res = await fetch(BASE + path, {
     method,
@@ -21,7 +27,7 @@ async function raw(method, path, body) {
   const txt = await res.text();
   let data = null;
   try { data = txt ? JSON.parse(txt) : null; } catch { data = txt; }
-  return { status: res.status, data };
+  return { status: res.status, data, cookieToken: tokenFromResponse(res) };
 }
 async function call(method, path, body, expect = 200) {
   const { status, data } = await raw(method, path, body);
@@ -40,8 +46,8 @@ function check(cond, label, extra = '') {
 async function as(username) {
   if (!tokens[username]) {
     const r = await raw('POST', '/api/auth/login', { username, password: 'royal123' });
-    if (!r.data?.token) throw new Error(`login failed for ${username}: ${JSON.stringify(r.data)}`);
-    tokens[username] = r.data.token;
+    if (!r.cookieToken) throw new Error(`login failed for ${username}: ${JSON.stringify(r.data)}`);
+    tokens[username] = r.cookieToken;
   }
   token = tokens[username];
 }

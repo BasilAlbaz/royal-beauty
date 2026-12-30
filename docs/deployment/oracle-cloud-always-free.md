@@ -16,7 +16,7 @@ The owner must create an Always Free-eligible VM in the home region and verify t
 
 Use an SSH key and disable password-based SSH. In the VCN security list or, preferably, an NSG, allow inbound TCP 22 only from the administrator's fixed IP; allow TCP 80 and 443 for the public website. Do **not** open port 4000. Keep outbound DNS, HTTPS, and operating-system update access available. Verify host firewall rules separately; OCI network rules and the VM firewall are distinct controls.
 
-The app binds only to `127.0.0.1` in production. Nginx is its only intended public ingress. The app does not enable CORS or cookie-based authentication: browser API calls use same-origin requests and an explicit bearer `Authorization` header. Nginx overwrites forwarded-address headers; the app does not trust arbitrary `X-Forwarded-*` values.
+The app binds only to `127.0.0.1` in production. Nginx is its only intended public ingress. The app does not enable CORS: the browser SPA is served from the same origin and authenticates with an `HttpOnly`, `SameSite=Strict` session cookie (`Secure` in production; the login response never contains the token). Mutating requests using that cookie are rejected when an `Origin` header is present and does not match the server origin. Nginx overwrites `Host`, `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto`; the app ignores forwarded values unless `RB_TRUST_PROXY_HOPS` is set (use `RB_TRUST_PROXY_HOPS=1` for the bundled single-Nginx setup) so it can resolve the real client IP and the public `https://` origin for CSRF checks behind TLS termination.
 
 Source: [OCI security rules](https://docs.oracle.com/en-us/iaas/Content/Network/Concepts/securityrules.htm).
 
@@ -71,7 +71,7 @@ This is a private GitHub repository. Create a **read-only** repository deploy ke
 
 ## 4. Create the production administrator once
 
-Copy `deploy/royal-beauty.env.example` to `/etc/royal-beauty/app.env`, replace `RB_TIME_ZONE=REPLACE_WITH_CENTER_IANA_TIME_ZONE` with the center's confirmed IANA time-zone identifier, review its paths, and set permissions so only root can edit it. Do not infer the center's zone from currency or language: production refuses to start until the owner supplies a valid `RB_TIME_ZONE`, and the app uses that zone for all center-local date/time operations. `RB_DATA_DIR` must be the mounted path and an absolute path; production refuses an absent, non-private, or symlinked data directory.
+Copy `deploy/royal-beauty.env.example` to `/etc/royal-beauty/app.env`, replace `RB_TIME_ZONE=REPLACE_WITH_CENTER_IANA_TIME_ZONE` with the center's confirmed IANA time-zone identifier, review its paths and `RB_TRUST_PROXY_HOPS=1`, and set permissions so only root can edit it. Do not infer the center's zone from currency or language: production refuses to start until the owner supplies a valid `RB_TIME_ZONE`, and the app uses that zone for all center-local date/time operations. `RB_DATA_DIR` must be the mounted path and an absolute path; production refuses an absent, non-private, or symlinked data directory. `RB_TRUST_PROXY_HOPS=1` matches the single Nginx proxy in front of the app: it makes the app honor Nginx's `X-Forwarded-Proto`/`X-Real-IP`/`X-Forwarded-For` for the CSRF origin check, session IP metadata and rate limiting. Keep it `0` (or unset) if clients reach the app directly; if you later add another proxy or load balancer, update this value and the proxy's trusted real-IP configuration together.
 
 Create the first administrator **before** starting the service. Bootstrap refuses any database containing rows and refuses to overwrite an existing administrator. It reads the password from stdin so the password need not be in shell history or command-line arguments. On a trusted SSH session:
 
@@ -125,7 +125,7 @@ Obtain a certificate using the current [Certbot instructions](https://certbot.ef
 2. Copy `deploy/nginx/royal-beauty.conf` into the enabled site, replace every `example.com` with the exact verified domain, and confirm the certificate paths.
 3. Run `sudo nginx -t` and reload Nginx. Confirm HTTPS, certificate renewal, `https://<domain>/healthz`, login, and that external access to port 4000 is blocked.
 
-The template sets security headers, forwards the original client address from Nginx, sets `X-Forwarded-Proto` for proxy observability, and limits login requests by client IP. If a load balancer is later placed in front of Nginx, configure trusted proxy CIDRs and real-IP handling explicitly; do not accept arbitrary forwarded headers.
+The template sets security headers, forwards the original client address from Nginx, sets `X-Forwarded-Proto $scheme` and limits login requests by client IP. With `RB_TRUST_PROXY_HOPS=1` in `/etc/royal-beauty/app.env` the app trusts exactly this one proxy: CSRF `Origin` checks compare against the public `https://` origin, session IPs record the real client and online-booking IP throttling sees the real client address. Without the setting the app ignores forwarded headers and direct HTTPS browser checks behind TLS termination fail with `403 csrf_origin`. If a load balancer is later placed in front of Nginx, configure trusted proxy CIDRs and real-IP handling explicitly; do not accept arbitrary forwarded headers.
 
 ## 7. Backups and restore
 
@@ -161,7 +161,20 @@ Verify administrator login and critical records before resuming operations. Keep
 
 ## 8. Updates, rollback, and monitoring
 
-Do not update the active checkout in place. Fetch a new immutable release, run `node scripts/check-imports.mjs`, `node scripts/layout-test.mjs`, and `npm run test:production` on a disposable test host/database, inspect the release diff, then atomically point `current` at it and restart systemd. If health or login fails, switch `current` back to the previous release and restart. Keep the previous release and a verified database backup. The app does not automatically apply schema migrations in production; any future schema change needs a reviewed, backed-up migration and rollback plan before release.
+Do not update the active checkout in place. Fetch a new immutable release, run `node scripts/check-imports.mjs`, `node scripts/layout-test.mjs`, and `npm run test:production` on a disposable test host/database, inspect the release diff, then atomically point `current` at it and restart systemd. If health or login fails, switch `current` back to the previous release and restart. Keep the previous release and a verified database backup.
+
+Production startup does not automatically apply schema migrations. A fresh database bootstrapped with `scripts/bootstrap-admin.mjs` already contains every migration. To upgrade an existing production database, stop the service, take a verified backup with `scripts/backup-db.mjs`, then run the explicit migration runner with the production environment and inspect its output:
+
+```sh
+sudo systemctl stop royal-beauty
+sudo -u royalbeauty env NODE_ENV=production RB_TIME_ZONE=REPLACE_WITH_CONFIRMED_IANA_ZONE \
+  RB_DATA_DIR=/srv/royal-beauty/data RB_BACKUP_DIR=/srv/royal-beauty/data/backups \
+  /usr/bin/node /opt/royal-beauty/current/scripts/migrate-db.mjs
+sudo systemctl start royal-beauty
+curl --fail http://127.0.0.1:4000/healthz
+```
+
+The runner refuses to initialise an empty or non-production database, applies only pending migrations from `schema_migrations` (each in its own transaction, preserving existing rows), and prints the applied migration IDs or `No pending migrations.` Always take the backup first; if the new release or a migration fails, restore the pre-upgrade backup and switch `current` back to the previous release.
 
 Check `systemctl status royal-beauty`, `journalctl -u royal-beauty`, `df -h`, `df -i`, and `findmnt /srv/royal-beauty/data` regularly. Alert the operator before the finite volume fills; this guide does not configure a monitoring service or automatic backup pruning.
 
@@ -170,4 +183,4 @@ Check `systemctl status royal-beauty`, `journalctl -u royal-beauty`, `df -h`, `d
 - Owner must create and verify OCI, confirm the selected region/shape/storage are Always Free eligible, set up DNS/domain, SSH access, and a read-only GitHub deploy key.
 - A domain, backup retention/RPO/RTO, and encrypted off-instance backup destination are not chosen here.
 - This single VM and SQLite deployment is a small single-instance setup, not high availability. OCI Always Free is not an SLA; quota, capacity, verification requirements, idle reclamation, or policy changes can interrupt availability or incur cost if paid resources are selected.
-- The browser stores bearer tokens in `localStorage`; a same-origin XSS could expose them. This preparation adds no Content Security Policy and is not a penetration test. Complete an independent security review and validate the final Nginx/browser behavior before storing real customer or health data.
+- Session tokens live only in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie (never in `localStorage` or login JSON), so page scripts cannot read them; a same-origin XSS could still act within the victim's session while it is open, so review any future template or dependency changes carefully. This preparation adds no Content Security Policy and is not a penetration test. Complete an independent security review and validate the final Nginx/browser behavior before storing real customer or health data.

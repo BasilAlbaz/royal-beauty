@@ -3,6 +3,11 @@ const BASE = process.env.RB_URL;
 if (!BASE || process.env.RB_ISOLATED_TEST !== '1') throw new Error('Run via npm run test:isolated; this suite mutates test data.');
 
 let token = '', checks = 0, failures = 0;
+function tokenFromResponse(res) {
+  const cookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie') || ''];
+  for (const c of cookies) { const m = /(?:^|,\s*)rb_session=([^;]+)/.exec(c || ''); if (m && m[1]) return decodeURIComponent(m[1]); }
+  return '';
+}
 async function raw(method, path, body) {
   const r = await fetch(BASE + path, {
     method,
@@ -11,7 +16,7 @@ async function raw(method, path, body) {
   });
   const text = await r.text();
   let data; try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-  return { status: r.status, data };
+  return { status: r.status, data, cookieToken: tokenFromResponse(r) };
 }
 async function call(method, path, body, expected = 200) {
   const r = await raw(method, path, body);
@@ -27,8 +32,8 @@ function check(ok, label, detail = '') {
 async function login(username) {
   token = '';
   const r = await raw('POST', '/api/auth/login', { username, password: 'royal123' });
-  if (r.status !== 200) throw Error(`login ${username}: ${JSON.stringify(r.data)}`);
-  token = r.data.token;
+  if (r.status !== 200 || !r.cookieToken) throw Error(`login ${username}: ${JSON.stringify(r.data)}`);
+  token = r.cookieToken;
 }
 const pad = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;

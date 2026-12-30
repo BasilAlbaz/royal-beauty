@@ -135,9 +135,13 @@ export default function register(r) {
   });
 
   // ---------------- Sessions ----------------
-  r.get('/api/users/:id/sessions', 'users.manage', (ctx) => ({
-    user_id: Number(ctx.params.id), sessions: listUserSessions(Number(ctx.params.id))
-  }));
+  r.get('/api/users/:id/sessions', 'users.manage', (ctx) => {
+    const currentPrefix = ctx.token ? String(ctx.token).slice(0, 12) : '';
+    return {
+      user_id: Number(ctx.params.id),
+      sessions: listUserSessions(Number(ctx.params.id)).map((s) => ({ ...s, current: !!currentPrefix && s.id === currentPrefix }))
+    };
+  });
 
   r.delete('/api/users/:id/sessions/:sessionId', 'users.manage', (ctx) => {
     const userId = Number(ctx.params.id), sessionId = String(ctx.params.sessionId || '').trim();

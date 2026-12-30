@@ -11,6 +11,7 @@
     "bootstrap-admin": "node --disable-warning=ExperimentalWarning scripts/bootstrap-admin.mjs",
     "backup": "node --disable-warning=ExperimentalWarning scripts/backup-db.mjs",
     "restore": "node --disable-warning=ExperimentalWarning scripts/restore-db.mjs",
+    "migrate": "node --disable-warning=ExperimentalWarning scripts/migrate-db.mjs",
     "test:production": "node --disable-warning=ExperimentalWarning scripts/production-test.mjs",
     "test:isolated": "node --disable-warning=ExperimentalWarning scripts/test-isolated.mjs"
   },

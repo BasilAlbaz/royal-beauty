@@ -1,6 +1,6 @@
 import { all, get, run, tx, audit, openRegisterSession, getSettings } from '../db.js';
 import { hasPerm } from '../auth.js';
-import { HttpError, nowLocal, todayLocal, addDays, round2, isValidDateStr } from '../util.js';
+import { HttpError, nowLocal, todayLocal, addDays, round2, isValidDateStr, parseDT, fmtDT } from '../util.js';
 import * as analytics from '../logic/analytics.js';
 import { approveRefund, rejectRefund } from '../logic/billing.js';
 import { assertPeriodOpen, validatePeriod, isPeriodLocked } from '../logic/financial-controls.js';
@@ -153,19 +153,30 @@ export default function register(r) {
     return { id, status: 'rejected' };
   }));
 
+  // A pending request is overdue once it has waited 48 hours from created_at (server time).
+  const APPROVAL_OVERDUE_HOURS = 48;
+  const approvalOverdueCutoff = (serverNow) => {
+    const d = parseDT(serverNow);
+    return d ? fmtDT(new Date(d.getTime() - APPROVAL_OVERDUE_HOURS * 3600 * 1000)) : '';
+  };
+
   r.get('/api/finance/approvals/summary', ['finance.expense.approve', 'pos.refund.approve'], (ctx) => {
     const now = nowLocal();
+    const cutoff = approvalOverdueCutoff(now);
     const expensesCount = hasPerm(ctx.user, 'finance.expense.approve')
       ? Number(get("SELECT COUNT(*) AS c FROM expenses WHERE status='pending'").c) : 0;
     const refundsCount = hasPerm(ctx.user, 'pos.refund.approve')
       ? Number(get("SELECT COUNT(*) AS c FROM refunds WHERE status='pending'").c) : 0;
-    const expenseOverdue = hasPerm(ctx.user, 'finance.expense.approve')
-      ? Number(get("SELECT COUNT(*) AS c FROM expenses WHERE status='pending' AND expense_date < date(?)", todayLocal()).c) : 0;
-    const refundOverdue = hasPerm(ctx.user, 'pos.refund.approve')
-      ? Number(get("SELECT COUNT(*) AS c FROM refunds WHERE status='pending' AND substr(created_at,1,10) < ?", addDays(todayLocal(), -2)).c) : 0;
+    const expensesOverdue = hasPerm(ctx.user, 'finance.expense.approve')
+      ? Number(get("SELECT COUNT(*) AS c FROM expenses WHERE status='pending' AND created_at <= ?", cutoff).c) : 0;
+    const refundsOverdue = hasPerm(ctx.user, 'pos.refund.approve')
+      ? Number(get("SELECT COUNT(*) AS c FROM refunds WHERE status='pending' AND created_at <= ?", cutoff).c) : 0;
     const total = expensesCount + refundsCount;
     return {
-      total, expenses: expensesCount, refunds: refundsCount, overdue: expenseOverdue + refundOverdue,
+      total, expenses: expensesCount, refunds: refundsCount,
+      expenses_overdue: expensesOverdue, refunds_overdue: refundsOverdue,
+      overdue: expensesOverdue + refundsOverdue,
+      overdue_hours: APPROVAL_OVERDUE_HOURS, overdue_cutoff: cutoff,
       server_now: now,
       action_required: total > 0,
       label: total ? `${total} طلبات مالية بانتظار القرار` : 'لا توجد اعتمادات معلقة'
@@ -173,13 +184,17 @@ export default function register(r) {
   });
 
   r.get('/api/finance/approvals', ['finance.expense.approve', 'pos.refund.approve'], (ctx) => {
+    const now = nowLocal();
+    const cutoff = approvalOverdueCutoff(now);
     const expenses = hasPerm(ctx.user, 'finance.expense.approve') ? all(
-      `SELECT e.*, u.full_name AS created_by_name FROM expenses e LEFT JOIN users u ON u.id=e.created_by WHERE e.status='pending' ORDER BY e.expense_date, e.id`) : [];
+      `SELECT e.*, u.full_name AS created_by_name FROM expenses e LEFT JOIN users u ON u.id=e.created_by WHERE e.status='pending' ORDER BY e.expense_date, e.id`)
+      .map((e) => ({ ...e, overdue: String(e.created_at || '') <= cutoff })) : [];
     const refunds = hasPerm(ctx.user, 'pos.refund.approve') ? all(
       `SELECT r.*, i.number AS invoice_number, i.customer_id, c.full_name AS customer_name, u.full_name AS created_by_name
        FROM refunds r JOIN invoices i ON i.id=r.invoice_id LEFT JOIN customers c ON c.id=i.customer_id LEFT JOIN users u ON u.id=r.created_by
        WHERE r.status='pending' ORDER BY r.created_at, r.id`).map((r) => ({
-         ...r, items: all('SELECT ri.*, ii.name, ii.item_type FROM refund_items ri JOIN invoice_items ii ON ii.id=ri.invoice_item_id WHERE ri.refund_id=? ORDER BY ri.id', r.id)
+         ...r, overdue: String(r.created_at || '') <= cutoff,
+         items: all('SELECT ri.*, ii.name, ii.item_type FROM refund_items ri JOIN invoice_items ii ON ii.id=ri.invoice_item_id WHERE ri.refund_id=? ORDER BY ri.id', r.id)
        })) : [];
     const expenseHistory = hasPerm(ctx.user, 'finance.expense.approve') ? all(
       `SELECT e.*, u.full_name AS created_by_name, au.full_name AS approved_by_name, ru.full_name AS rejected_by_name
@@ -191,7 +206,7 @@ export default function register(r) {
        FROM refunds r JOIN invoices i ON i.id=r.invoice_id LEFT JOIN customers c ON c.id=i.customer_id
        LEFT JOIN users u ON u.id=r.created_by LEFT JOIN users au ON au.id=r.approved_by LEFT JOIN users ru ON ru.id=r.rejected_by
        WHERE r.status IN ('approved','rejected') ORDER BY COALESCE(r.approved_at,r.rejected_at,r.created_at) DESC LIMIT 100`) : [];
-    return { expenses, refunds, history: { expenses: expenseHistory, refunds: refundHistory }, server_now: nowLocal() };
+    return { expenses, refunds, history: { expenses: expenseHistory, refunds: refundHistory }, server_now: now, overdue_hours: APPROVAL_OVERDUE_HOURS, overdue_cutoff: cutoff };
   });
 
   r.post('/api/finance/refunds/:id/approve', 'pos.refund.approve', (ctx) => approveRefund(ctx.user, Number(ctx.params.id)));

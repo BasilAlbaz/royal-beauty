@@ -1,10 +1,16 @@
 import { get, run, getSettings } from '../db.js';
 import {
   verifyPassword, createSession, destroySession, publicUser, hasPerm, ALL_PERMISSIONS,
-  checkLoginThrottle, registerLoginFailure, clearLoginFailures, listRoles
+  checkLoginThrottle, registerLoginFailure, clearLoginFailures, listRoles, SESSION_TTL_HOURS
 } from '../auth.js';
 import { HttpError, nowLocal } from '../util.js';
 import { audit } from '../db.js';
+import { resolveClientIp } from '../request-meta.js';
+
+function sessionCookie(token, maxAgeSeconds) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  return `rb_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}${secure}`;
+}
 
 export default function register(r) {
   r.post('/api/auth/login', null, (ctx) => {
@@ -20,18 +26,21 @@ export default function register(r) {
     }
     if (!user.is_active) throw new HttpError(403, 'هذا الحساب موقوف — تواصلي مع مسؤول النظام');
     clearLoginFailures(username.toLowerCase());
-    const token = createSession(user.id);
+    const token = createSession(user.id, SESSION_TTL_HOURS, {
+      ip: resolveClientIp(ctx.req),
+      userAgent: String(ctx.req?.headers?.['user-agent'] || '')
+    });
     audit(user.id, 'auth.login', 'user', user.id, '');
     if (ctx.res?.setHeader) {
-      const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-      ctx.res.setHeader('Set-Cookie', `rb_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${12 * 60 * 60}${secure}`);
+      ctx.res.setHeader('Set-Cookie', sessionCookie(token, SESSION_TTL_HOURS * 60 * 60));
     }
-    return { token, user: publicUser(user) };
+    // The session token lives only in the HttpOnly cookie; never expose it in the JSON body.
+    return { user: publicUser(user) };
   });
 
   r.post('/api/auth/logout', '*', (ctx) => {
     destroySession(ctx.token);
-    if (ctx.res?.setHeader) ctx.res.setHeader('Set-Cookie', 'rb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+    if (ctx.res?.setHeader) ctx.res.setHeader('Set-Cookie', sessionCookie('', 0));
     return { ok: true };
   });
 

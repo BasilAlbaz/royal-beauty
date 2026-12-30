@@ -13,6 +13,12 @@ const hm = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); retur
 const close2 = (n) => Math.round(Number(n) * 100) / 100;
 const round2 = close2;
 
+function tokenFromResponse(res) {
+  const cookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie') || ''];
+  for (const c of cookies) { const m = /(?:^|,\s*)rb_session=([^;]+)/.exec(c || ''); if (m && m[1]) return decodeURIComponent(m[1]); }
+  return '';
+}
+
 async function raw(method, path, body) {
   const res = await fetch(BASE + path, {
     method,
@@ -22,7 +28,7 @@ async function raw(method, path, body) {
   const txt = await res.text();
   let data = null;
   try { data = txt ? JSON.parse(txt) : null; } catch { data = txt; }
-  return { status: res.status, data };
+  return { status: res.status, data, cookieToken: tokenFromResponse(res) };
 }
 
 async function call(method, path, body, expect = 200) {
@@ -42,7 +48,8 @@ function check(cond, label, extra = '') {
 async function login(username) {
   token = '';
   const r = await raw('POST', '/api/auth/login', { username, password: 'royal123' });
-  token = r.data.token;
+  token = r.cookieToken;
+  if (!token) throw new Error(`login ${username} did not set a session cookie`);
 }
 async function approveRefund(id) {
   await login('accountant');

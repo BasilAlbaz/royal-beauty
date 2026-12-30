@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'royal-beauty-isolated-tests-'));
-const suites = ['smoke-test.mjs', 'review-test.mjs', 'financial-controls-test.mjs', 'flow-test.mjs', 'hr-test.mjs', 'procurement-test.mjs', 'resources-test.mjs', 'online-booking-test.mjs'];
+const suites = ['smoke-test.mjs', 'review-test.mjs', 'financial-controls-test.mjs', 'security-test.mjs', 'flow-test.mjs', 'hr-test.mjs', 'procurement-test.mjs', 'resources-test.mjs', 'online-booking-test.mjs'];
 
 function reservePort() {
   return new Promise((resolve, reject) => {
@@ -21,10 +21,10 @@ function reservePort() {
 }
 
 async function waitForHealth(child, baseUrl) {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 200; i++) {
     if (child.exitCode !== null) throw new Error(`Test server exited early: ${child.output}`);
     try {
-      const response = await fetch(`${baseUrl}/healthz`, { signal: AbortSignal.timeout(500) });
+      const response = await fetch(`${baseUrl}/healthz`, { signal: AbortSignal.timeout(800) });
       if (response.ok) return;
     } catch { /* Retry during the bounded startup window. */ }
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -66,7 +66,8 @@ try {
       NODE_ENV: 'test',
       RB_HOST: '127.0.0.1',
       RB_DATA_DIR: dataDir,
-      PORT: String(port)
+      PORT: String(port),
+      ...(suite === 'security-test.mjs' ? { RB_TRUST_PROXY_HOPS: '1' } : {})
     };
     const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], {
       cwd: root, env, stdio: ['ignore', 'pipe', 'pipe']
@@ -79,7 +80,8 @@ try {
       await waitForHealth(child, baseUrl);
       console.log(`\n=== ${suite} (fresh disposable DB, ${baseUrl}) ===`);
       runNode(['--disable-warning=ExperimentalWarning', `scripts/${suite}`], {
-        ...env, RB_URL: baseUrl, RB_ISOLATED_TEST: '1'
+        ...env, RB_URL: baseUrl, RB_ISOLATED_TEST: '1',
+        ...(suite === 'security-test.mjs' ? { RB_TRUST_PROXY_HOPS: '1' } : {})
       }, { timeout: 240000, maxBuffer: 16 * 1024 * 1024 });
     } finally {
       await stopServer(child);

@@ -2,7 +2,14 @@
 const BASE = process.env.RB_URL;
 if (!BASE || process.env.RB_ISOLATED_TEST !== '1') throw new Error('Run via npm run test:isolated; this suite uses seeded test data.');
 let token = '';
+let lastLoginToken = '';
 let failures = 0;
+
+function tokenFromResponse(res) {
+  const cookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie') || ''];
+  for (const c of cookies) { const m = /(?:^|,\s*)rb_session=([^;]+)/.exec(c || ''); if (m && m[1]) return decodeURIComponent(m[1]); }
+  return '';
+}
 
 async function call(method, path, body, expect = 200) {
   const res = await fetch(BASE + path, {
@@ -10,6 +17,7 @@ async function call(method, path, body, expect = 200) {
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined
   });
+  if (path === '/api/auth/login' && res.ok) lastLoginToken = tokenFromResponse(res);
   let data = null;
   const txt = await res.text();
   try { data = txt ? JSON.parse(txt) : null; } catch { data = txt; }
@@ -24,7 +32,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const todayStr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
 
 const login = await call('POST', '/api/auth/login', { username: 'owner', password: 'royal123' });
-token = login.token;
+token = lastLoginToken;
 console.log('Logged in as', login.user?.full_name, '| perms:', login.user?.permissions?.length);
 
 await call('GET', '/api/auth/me');
@@ -66,13 +74,13 @@ await call('GET', '/api/audit');
 // Auth/permission sanity
 token = '';
 await call('GET', '/api/dashboard?range=7d', undefined, 401);
-const rec = await call('POST', '/api/auth/login', { username: 'reception', password: 'royal123' });
-token = rec.token;
+await call('POST', '/api/auth/login', { username: 'reception', password: 'royal123' });
+token = lastLoginToken;
 await call('GET', '/api/dashboard?range=7d');
 await call('GET', '/api/finance/overview', undefined, 403);
 await call('GET', '/api/users', undefined, 403);
-const spec = await call('POST', '/api/auth/login', { username: 'mona', password: 'royal123' });
-token = spec.token;
+await call('POST', '/api/auth/login', { username: 'mona', password: 'royal123' });
+token = lastLoginToken;
 await call('GET', '/api/appointments?from=' + todayStr + '&to=' + todayStr);
 await call('GET', '/api/pos/catalog', undefined, 403);
 

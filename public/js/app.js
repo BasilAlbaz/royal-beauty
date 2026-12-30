@@ -1,5 +1,5 @@
 // ROYAL BEAUTY — SPA bootstrap: auth, layout, hash router
-import { api, getToken, setToken } from './api.js';
+import { api } from './api.js';
 import { store, can, refreshPendingCount } from './store.js';
 import { qs, closeAllLayers, toast, toastError, loadingBlock, errorBlock, observeReflowTables } from './ui.js';
 import { icon } from './icons.js';
@@ -92,15 +92,23 @@ function firstAllowedPath() {
   return g.length ? g[0].items[0].path : '/dashboard';
 }
 
+function cleanupPage(el) {
+  if (!el) return;
+  for (const key of ['_dashboardCleanup', '_cleanupOnline', '_financeCleanup']) {
+    try { if (typeof el[key] === 'function') el[key](); } catch { /* ignore */ }
+    el[key] = null;
+  }
+}
+
 function renderLogin() {
+  cleanupPage(qs('#page'));
   window.__royalBootReady?.();
   closeAllLayers();
   document.title = 'تسجيل الدخول — ROYAL BEAUTY';
   loginPage.render(appEl(), { onLoggedIn: onLoggedIn });
 }
 
-async function onLoggedIn(token) {
-  setToken(token);
+async function onLoggedIn() {
   const ok = await loadSession();
   if (!ok) { renderLogin(); return; }
   layout();
@@ -109,6 +117,7 @@ async function onLoggedIn(token) {
 
 async function loadSession() {
   try {
+    // The session lives in an HttpOnly cookie, so a page refresh restores it from /api/auth/me.
     const me = await api.get('/api/auth/me');
     store.user = me.user;
     store.can = me.can || {};
@@ -116,7 +125,7 @@ async function loadSession() {
     store.info = info;
     return true;
   } catch {
-    store.user = null; store.can = {}; setToken('');
+    store.user = null; store.can = {};
     return false;
   }
 }
@@ -186,7 +195,6 @@ function userAvatar(u, cls = '') {
 
 async function logout() {
   try { await api.post('/api/auth/logout'); } catch { /* ignore */ }
-  setToken('');
   store.user = null; store.can = {};
   closeAllLayers();
   renderLogin();
@@ -233,6 +241,7 @@ async function route() {
   setTopbar(matched.title[0], matched.title[1]);
   const pageEl = qs('#page');
   if (!pageEl) return;
+  cleanupPage(pageEl);
   if (!can(matched.perm)) {
     pageEl.innerHTML = `<div class="card card-pad">${errorBlock('ليس لديكِ صلاحية للوصول إلى هذه الشاشة.')}</div>`;
     return;
@@ -258,7 +267,6 @@ window.addEventListener('rb:unauthorized', () => {
 });
 
 async function boot() {
-  if (!getToken()) { renderLogin(); return; }
   const ok = await loadSession();
   if (!ok) { renderLogin(); return; }
   layout();
