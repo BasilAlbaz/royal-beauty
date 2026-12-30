@@ -216,6 +216,12 @@
 .cat-pill { border: 1px solid var(--line); background: #fff; color: var(--ink-2); border-radius: 30px; padding: 5px 13px; font-size: 12px; font-weight: 500; transition: .15s; }
 .cat-pill:hover { border-color: var(--gold); }
 .cat-pill.active { background: var(--black); border-color: var(--black); color: var(--gold-light); }
+.cat-inline { display: flex; gap: 6px; align-items: stretch; }
+.cat-inline .select { flex: 1 1 auto; min-width: 0; }
+.cat-inline .cat-add-btn { flex: 0 0 auto; padding-inline: 11px; }
+.cat-inline-new { margin-top: 6px; }
+.cat-inline-new:not(.hidden) { display: flex; gap: 6px; align-items: center; }
+.cat-inline-new .input { flex: 1 1 auto; min-width: 0; }
 .svc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 12px; }
 .svc-card { background: #fff; border: 1px solid var(--line); border-radius: 13px; padding: 10px 11px; text-align: right; display: flex; flex-direction: column; gap: 6px; transition: border-color .15s, box-shadow .15s, transform .12s; }
 .svc-card:hover { border-color: var(--gold); box-shadow: 0 6px 16px rgba(198, 161, 91, .16); transform: translateY(-1px); }

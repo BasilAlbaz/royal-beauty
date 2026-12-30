@@ -1,7 +1,7 @@
 // Services — menu management
 import { api } from '../api.js';
 import { can } from '../store.js';
-import { qs, qsa, pageHead, loadingBlock, errorBlock, emptyState, openModal, toast, setLoading, debounce } from '../ui.js';
+import { qs, qsa, pageHead, loadingBlock, errorBlock, emptyState, openModal, toast, setLoading, debounce, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
 import { esc, money, fmtNum, avatarHtml, downloadCSV, todayStr } from '../format.js';
 
@@ -11,6 +11,7 @@ export async function render(el) {
 
   el.innerHTML = `${pageHead('الخدمات والقائمة', 'إدارة قائمة الخدمات: الأسعار، المدة، الأخصائيات المؤهلات والمستهلكات المستخدمة في كل جلسة.', `
       <button class="btn btn-ghost" id="sv-export">${icon('download', 16)} تصدير CSV</button>
+      ${can('services.manage') ? `<button class="btn btn-ghost" id="sv-catalog" title="إضافة التصنيفات والخدمات والباقات الافتراضية">${icon('sparkles', 16)} الكتالوج الافتراضي</button>` : ''}
       ${can('services.manage') ? `<button class="btn btn-primary" id="sv-new">${icon('plus', 16)} خدمة جديدة</button>` : ''}`, 'Royal Services')}
     <div class="cat-tabs" id="sv-cats"></div>
     <div class="card"><div class="card-body">
@@ -25,6 +26,7 @@ export async function render(el) {
   qs('#sv-search').addEventListener('input', (e) => applySearch(e.currentTarget.value));
   qs('#sv-export').addEventListener('click', exportCsv);
   qs('#sv-new')?.addEventListener('click', () => openServiceModal(null));
+  qs('#sv-catalog')?.addEventListener('click', restoreCatalog);
 
   async function load() {
     error = null;
@@ -109,7 +111,18 @@ export async function render(el) {
       title: isEdit ? `تعديل خدمة: ${svc.name}` : 'خدمة جديدة', en: 'Service', size: 'lg',
       body: `<div class="form-grid">
         <div class="field span-2"><label>اسم الخدمة <span class="req">*</span></label><input class="input" id="sf-name" value="${esc(svc?.name || '')}" placeholder="مثال: قص وتصفيف شعر"></div>
-        <div class="field"><label>التصنيف <span class="req">*</span></label><select class="select" id="sf-cat">${cats.map((c) => `<option value="${c.id}" ${svc && svc.category_id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>التصنيف <span class="req">*</span></label>
+          <div class="cat-inline">
+            <select class="select" id="sf-cat">${cats.map((c) => `<option value="${c.id}" ${svc && svc.category_id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+            <button type="button" class="btn btn-ghost cat-add-btn" id="sf-cat-add" title="إضافة تصنيف جديد">${icon('plus', 16)}</button>
+          </div>
+          <div class="cat-inline-new hidden" id="sf-cat-new">
+            <input class="input" id="sf-cat-name" placeholder="اسم التصنيف الجديد (مثال: العناية بالشعر)">
+            <button type="button" class="btn btn-primary btn-sm" id="sf-cat-save">إضافة</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="sf-cat-cancel">إلغاء</button>
+          </div>
+          ${cats.length ? '' : '<div class="hint">لا توجد تصنيفات بعد — اضغطي + لإضافة أول تصنيف، أو استعيدي الكتالوج الافتراضي من زر «الكتالوج» أعلى الصفحة.</div>'}
+        </div>
         <div class="field"><label>السعر (ج.م) <span class="req">*</span></label><input class="input" id="sf-price" type="number" min="1" step="0.01" value="${svc?.price ?? ''}" placeholder="0.00"></div>
         <div class="field"><label>المدة (دقيقة) <span class="req">*</span></label><input class="input" id="sf-dur" type="number" min="10" step="5" value="${svc?.duration_min ?? 45}"></div>
         <div class="field"><label>وقت التنظيف/الفاصل (دقيقة)</label><input class="input" id="sf-buf" type="number" min="0" step="5" value="${svc?.buffer_min ?? 10}"><div class="hint">وقت إضافي لمنع تداخل الحجوزات بعد الجلسة (BR-01).</div></div>
@@ -155,6 +168,42 @@ export async function render(el) {
       consumables.push({ product_id: consumableProducts[0].id, qty: 1 }); paintCons();
     });
 
+    // ---- Quick-add a category from inside the service modal ----
+    const catSelect = qs('#sf-cat', modal);
+    const catAddBtn = qs('#sf-cat-add', modal);
+    const catNew = qs('#sf-cat-new', modal);
+    const catNameInput = qs('#sf-cat-name', modal);
+    const catSaveBtn = qs('#sf-cat-save', modal);
+    catAddBtn?.addEventListener('click', () => {
+      catNew.classList.remove('hidden');
+      catNameInput.focus();
+    });
+    qs('#sf-cat-cancel', modal)?.addEventListener('click', () => {
+      catNew.classList.add('hidden');
+      catNameInput.value = '';
+    });
+    async function submitNewCategory() {
+      const name = catNameInput.value.trim();
+      if (name.length < 2) { toast('اكتبي اسم التصنيف (حرفان على الأقل)', 'error'); catNameInput.focus(); return; }
+      setLoading(catSaveBtn, true);
+      try {
+        const created = await api.post('/api/service-categories', { name });
+        const cat = { id: created.id, name: created.name || name };
+        if (!data.categories.some((c) => c.id === cat.id)) data.categories.push(cat);
+        catSelect.innerHTML = data.categories.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+        catSelect.value = String(cat.id);
+        catNew.classList.add('hidden');
+        catNameInput.value = '';
+        toast('تمت إضافة التصنيف', 'success');
+      } catch (e) {
+        toast(e.message || 'تعذّر إضافة التصنيف', 'error');
+      } finally {
+        setLoading(catSaveBtn, false);
+      }
+    }
+    catSaveBtn?.addEventListener('click', submitNewCategory);
+    catNameInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitNewCategory(); } });
+
     modal.querySelector('.modal-foot [data-close]').addEventListener('click', () => m.close());
     qs('#sf-save', modal).addEventListener('click', async (ev) => {
       errEl.classList.add('hidden');
@@ -171,6 +220,7 @@ export async function render(el) {
         consumables: consumables.map((c) => ({ product_id: Number(c.product_id), qty: Number(c.qty) })).filter((c) => c.product_id > 0)
       };
       if (body.name.length < 2) { errEl.textContent = 'اكتبي اسم الخدمة.'; errEl.classList.remove('hidden'); return; }
+      if (!body.category_id) { errEl.textContent = 'اختاري التصنيف من القائمة، أو أضيفي تصنيفًا جديدًا بالزر + بجانب التصنيف.'; errEl.classList.remove('hidden'); return; }
       if (!(body.price > 0)) { errEl.textContent = 'اكتبي سعراً صحيحاً أكبر من صفر.'; errEl.classList.remove('hidden'); return; }
       if (body.is_active && !employee_ids.length) { errEl.textContent = 'اختاري أخصائية واحدة على الأقل مؤهلة للخدمة.'; errEl.classList.remove('hidden'); return; }
       setLoading(ev.currentTarget, true);
@@ -182,6 +232,27 @@ export async function render(el) {
         await load();
       } catch (e) { errEl.textContent = e.message; errEl.classList.remove('hidden'); setLoading(ev.currentTarget, false); }
     });
+  }
+
+  async function restoreCatalog() {
+    const ok = await confirmDialog({
+      title: 'استعادة الكتالوج الافتراضي',
+      message: 'سيتم إضافة التصنيفات والخدمات والباقات الافتراضية (نفس قائمة البداية). العناصر الموجودة بالفعل بنفس الاسم لن تتكرر، ولن يتم المساس بالعملاء أو الفواتير أو الموظفات. الخدمات المستعادة بدون ربط بأخصائيات — يمكنك ربطهن من تعديل كل خدمة.',
+      confirmText: 'إضافة الكتالوج',
+      cancelText: 'إلغاء'
+    });
+    if (!ok) return;
+    const btn = qs('#sv-catalog');
+    setLoading(btn, true);
+    try {
+      const r = await api.post('/api/services/restore-catalog', {});
+      toast(`تمت الإضافة: ${r.services_added ?? 0} خدمة و${r.packages_added ?? 0} باقة و${r.categories_added ?? 0} تصنيف جديد`, 'success');
+      await load();
+    } catch (e) {
+      toast(e.message || 'تعذّرت استعادة الكتالوج', 'error');
+    } finally {
+      setLoading(btn, false);
+    }
   }
 
   function exportCsv() {

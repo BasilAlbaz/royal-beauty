@@ -1,6 +1,7 @@
 import { all, get, run, tx, audit } from '../db.js';
 import { hasPerm } from '../auth.js';
 import { HttpError, nowLocal, todayLocal, round2 } from '../util.js';
+import { applyCatalogTemplate } from '../logic/catalog-template.js';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -51,6 +52,36 @@ export default function register(r) {
       categories,
       services: services.map((s) => ({ ...s, employee_ids: bySvcEmp[s.id] || [], consumables: bySvcCons[s.id] || [] }))
     };
+  });
+
+  // ---------------- Service categories ----------------
+  r.post('/api/service-categories', 'services.manage', (ctx) => {
+    const name = String(ctx.body?.name || '').trim();
+    if (name.length < 2) throw new HttpError(400, 'اكتبي اسم التصنيف (حرفان على الأقل)');
+    const existing = get('SELECT * FROM service_categories WHERE name = ?', name);
+    if (existing) return existing;
+    const maxSort = get('SELECT COALESCE(MAX(sort), 0) AS m FROM service_categories').m;
+    const res = run('INSERT INTO service_categories(name, sort) VALUES(?,?)', name, Number(maxSort) + 1);
+    audit(ctx.user.id, 'service_category.created', 'service_category', res.id, { name });
+    return { id: res.id, name, sort: Number(maxSort) + 1 };
+  });
+
+  r.delete('/api/service-categories/:id', 'services.manage', (ctx) => {
+    const id = Number(ctx.params.id);
+    const category = get('SELECT * FROM service_categories WHERE id = ?', id);
+    if (!category) throw new HttpError(404, 'التصنيف غير موجود');
+    const used = get('SELECT COUNT(*) AS c FROM services WHERE category_id = ?', id).c;
+    if (Number(used) > 0) throw new HttpError(409, 'لا يمكن حذف تصنيف مرتبط بخدمات — انقلي خدماته أو احذفيها أولًا', 'category_in_use');
+    run('DELETE FROM service_categories WHERE id = ?', id);
+    audit(ctx.user.id, 'service_category.deleted', 'service_category', id, { name: category.name });
+    return { ok: true };
+  });
+
+  // ---------------- Default catalog template (idempotent) ----------------
+  r.post('/api/services/restore-catalog', 'services.manage', (ctx) => {
+    const result = tx(() => applyCatalogTemplate({ run, get, all }, nowLocal()));
+    audit(ctx.user.id, 'catalog.restored', 'catalog', null, result);
+    return result;
   });
 
   r.post('/api/services', 'services.manage', (ctx) => {
