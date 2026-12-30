@@ -14,6 +14,11 @@
   <link rel="stylesheet" href="/book.css">
 </head>
 <body class="pub-body">
+  <script>
+    if (location.protocol === 'file:') {
+      location.replace('http://localhost:4000/book');
+    }
+  </script>
   <div id="pub-root">
     <div class="pub-boot" role="status" aria-live="polite">
       <div class="pub-boot-mark">RB</div>

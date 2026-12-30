@@ -10,6 +10,15 @@ import {
 
 const METHOD_COLORS = { cash: '#C6A15B', card: '#4A7FB0', wallet: '#7C5FB5', transfer: '#3A946D' };
 
+function approvalWait(createdAt, serverNow) {
+  const start = parseDT(createdAt); const now = parseDT(serverNow) || new Date();
+  if (!start || !now) return { label: 'وقت الانتظار غير متاح', overdue: false, hours: 0 };
+  const hours = Math.max(0, Math.floor((now.getTime() - start.getTime()) / 3600000));
+  const days = Math.floor(hours / 24);
+  const label = days > 0 ? `بانتظار القرار ${days} يوم${days === 1 ? '' : 'ًا'} و${hours % 24} س` : `بانتظار القرار ${hours} س`;
+  return { label, overdue: hours >= 48, hours };
+}
+
 function rangePresets() {
   const t = todayStr();
   return [
@@ -107,28 +116,22 @@ export async function render(el, ctx) {
           <div class="card-head"><div><h3>التدفق المالي <span class="en">Cash Flow</span></h3><div class="sub">صافي المبيعات اليومية خلال ${esc(fmtDate(d.range.from))} ← ${esc(fmtDate(d.range.to))}</div></div><span class="chip">${icon('calendar', 13)} ${d.series.length} يوم</span></div>
           <div class="card-body">${areaChart(d.series, { height: 220, format: moneyK, color: '#C6A15B', tipFormat: (r) => `${r.label}: ${money(r.value)} · ${r.bookings} حجز` })}</div>
         </div>
-        <div>
-          <div class="card">
-            <div class="card-head"><div><h3>${canProfit ? 'تحليل الربحية' : 'ملخص الفترة'}</h3><div class="sub">${canProfit ? 'من صافي المبيعات إلى صافي الربح' : 'المؤشرات التشغيلية للفترة'}</div></div></div>
-            <div class="card-body">
-              ${canProfit ? `
-              <div class="reg-line"><span>صافي المبيعات</span><b class="num">${money(t.net_sales)}</b></div>
-              <div class="reg-line"><span>تكلفة البضاعة والمستهلكات (COGS)</span><b class="num">− ${money(t.cogs)}</b></div>
-              <div class="reg-line"><span>عمولات الأخصائيات</span><b class="num">− ${money(t.commissions)}</b></div>
-              <div class="reg-line"><span>المصروفات التشغيلية</span><b class="num">− ${money(t.expenses)}</b></div>
-              <div class="reg-line total"><span>صافي الربح التقديري</span><b class="num ${t.net_profit < 0 ? 'red' : ''}">${money(t.net_profit)}</b></div>
-              <div class="tiny muted mt-8">* الربح تقديري: يعتمد على تكلفة المخزون المسجّلة ولا يشمل الإهلاك أو الضرائب أو الرواتب إن لم تُسجّل كمصروف.</div>` : `
-              <div class="reg-line"><span>عدد الفواتير</span><b class="num">${t.invoices_count}</b></div>
-              <div class="reg-line"><span>متوسط الفاتورة</span><b class="num">${money(t.avg_ticket)}</b></div>
-              <div class="reg-line"><span>إجمالي الخصومات</span><b class="num">${money(t.discounts)}</b></div>
-              <div class="reg-line"><span>عميلات جديدات</span><b class="num">${t.new_customers}</b></div>
-              <div class="reg-line"><span>الحجوزات</span><b class="num">${t.bookings}</b></div>
-              <div class="reg-line"><span>نسبة الحضور</span><b class="num">${t.attendance_rate === null ? '—' : t.attendance_rate + '%'}</b></div>`}
-            </div>
-          </div>
-          <div class="card mt-16">
-            <div class="card-head"><div><h3>التحصيل حسب طريقة الدفع</h3></div></div>
-            <div class="card-body">${barList(d.by_method.map((m) => ({ label: METHODS[m.method] || m.method, value: m.total, color: METHOD_COLORS[m.method] || '#C6A15B', sharePct: null })), { format: money })}</div>
+        <div class="card">
+          <div class="card-head"><div><h3>${canProfit ? 'تحليل الربحية' : 'ملخص الفترة'}</h3><div class="sub">${canProfit ? 'من صافي المبيعات إلى صافي الربح' : 'المؤشرات التشغيلية للفترة'}</div></div></div>
+          <div class="card-body">
+            ${canProfit ? `
+            <div class="reg-line"><span>صافي المبيعات</span><b class="num">${money(t.net_sales)}</b></div>
+            <div class="reg-line"><span>تكلفة البضاعة والمستهلكات (COGS)</span><b class="num">− ${money(t.cogs)}</b></div>
+            <div class="reg-line"><span>عمولات الأخصائيات</span><b class="num">− ${money(t.commissions)}</b></div>
+            <div class="reg-line"><span>المصروفات التشغيلية</span><b class="num">− ${money(t.expenses)}</b></div>
+            <div class="reg-line total"><span>صافي الربح التقديري</span><b class="num ${t.net_profit < 0 ? 'red' : ''}">${money(t.net_profit)}</b></div>
+            <div class="tiny muted mt-8">* الربح تقديري: يعتمد على تكلفة المخزون المسجّلة ولا يشمل الإهلاك أو الضرائب أو الرواتب إن لم تُسجّل كمصروف.</div>` : `
+            <div class="reg-line"><span>عدد الفواتير</span><b class="num">${t.invoices_count}</b></div>
+            <div class="reg-line"><span>متوسط الفاتورة</span><b class="num">${money(t.avg_ticket)}</b></div>
+            <div class="reg-line"><span>إجمالي الخصومات</span><b class="num">${money(t.discounts)}</b></div>
+            <div class="reg-line"><span>عميلات جديدات</span><b class="num">${t.new_customers}</b></div>
+            <div class="reg-line"><span>الحجوزات</span><b class="num">${t.bookings}</b></div>
+            <div class="reg-line"><span>نسبة الحضور</span><b class="num">${t.attendance_rate === null ? '—' : t.attendance_rate + '%'}</b></div>`}
           </div>
         </div>
       </div>
@@ -139,7 +142,11 @@ export async function render(el, ctx) {
           <div class="card-body">${barList(d.expenses_by_category.map((c) => ({ label: c.category, value: c.total, color: '#B65C8A' })), { format: money })}</div>
         </div>
         <div class="card">
-          <div class="card-head"><div><h3>مؤشرات الفترة</h3></div></div>
+          <div class="card-head"><div><h3>التحصيل حسب طريقة الدفع</h3><div class="sub">توزيع التحصيلات خلال الفترة</div></div></div>
+          <div class="card-body">${(() => { const tot = d.by_method.reduce((s, m) => s + Math.max(0, Number(m.total) || 0), 0); return barList(d.by_method.map((m) => ({ label: METHODS[m.method] || m.method, value: m.total, color: METHOD_COLORS[m.method] || '#C6A15B', sharePct: tot ? (Math.max(0, Number(m.total) || 0) / tot) * 100 : 0 })), { format: money }); })()}</div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h3>مؤشرات الفترة</h3><div class="sub">ملخص تشغيلي سريع للفترة المختارة</div></div></div>
           <div class="card-body">
             <div class="reg-breakdown" style="grid-template-columns:1fr">
               <div class="reg-line"><span>صافي المبيعات</span><b class="num">${money(t.net_sales)}</b></div>
@@ -482,43 +489,83 @@ export async function render(el, ctx) {
   function paintApprovals(d) {
     const body = qs('#fin-body');
     const expenses = d.expenses || [], refunds = d.refunds || [];
-    const expenseHtml = expenses.map((x) => `<article class="fin-approval-card">
-      <div class="fin-ap-head"><span class="pill pill-amber no-dot">مصروف يحتاج اعتمادًا</span><b class="num">${money(x.amount)}</b></div>
-      <h3>${esc(x.category)} — ${esc(x.description)}</h3>
-      <div class="fin-ap-meta"><span>التاريخ ${esc(fmtDate(x.expense_date))}</span><span>${esc(METHODS[x.method] || x.method)}</span><span>طلبته ${esc(x.created_by_name || '—')}</span></div>
-      ${x.created_by === store.user?.id ? '<div class="notice info mt-12">لا يمكنك اعتماد طلب أنشأتِه بنفسك؛ يلزم مستخدم مخوّل آخر.</div>' : `<div class="fin-ap-actions"><button class="btn btn-primary btn-sm" data-exp-approve="${x.id}">${icon('check', 14)} اعتماد المصروف</button><button class="btn btn-ghost btn-sm fin-ap-danger" data-exp-reject="${x.id}">${icon('x', 14)} رفض</button></div>`}
-    </article>`).join('');
-    const refundHtml = refunds.map((r) => `<article class="fin-approval-card refund">
-      <div class="fin-ap-head"><span class="pill pill-purple no-dot">طلب استرداد</span><b class="num red-txt">${money(r.amount)}</b></div>
-      <h3>فاتورة <span class="num ltr">${esc(r.invoice_number)}</span> — ${esc(r.customer_name || 'عميلة نقدية')}</h3>
-      <div class="fin-ap-meta"><span>السبب: ${esc(r.reason)}</span><span>الطريقة: ${esc(METHODS[r.method] || r.method)}</span><span>طلبته ${esc(r.created_by_name || '—')}</span><span>${esc(fmtDateTime(r.created_at))}</span></div>
-      <div class="fin-ap-lines">${(r.items || []).map((it) => `<div><span>${esc(it.name)} · كمية ${esc(it.qty)}</span><b class="num">${money(it.amount)}</b></div>`).join('')}</div>
-      ${r.created_by === store.user?.id ? '<div class="notice info mt-12">لا يمكنك اعتماد طلب استرداد أنشأتِه بنفسك — نحتاج اعتماد مستخدم آخر.</div>' : `<div class="fin-ap-actions"><button class="btn btn-primary btn-sm" data-ref-approve="${r.id}">${icon('check', 14)} اعتماد وتنفيذ</button><button class="btn btn-ghost btn-sm fin-ap-danger" data-ref-reject="${r.id}">${icon('x', 14)} رفض الطلب</button></div>`}
-    </article>`).join('');
+    const history = d.history || { expenses: [], refunds: [] };
+    let approvalView = 'pending';
+
+    const renderPending = () => {
+      const expenseHtml = expenses.map((x) => {
+        const wait = approvalWait(x.created_at, d.server_now);
+        return `<article class="fin-approval-card ${wait.overdue ? 'overdue' : ''}">
+          <div class="fin-ap-head"><span class="pill pill-amber no-dot">مصروف يحتاج اعتمادًا</span><b class="num">${money(x.amount)}</b></div>
+          <h3>${esc(x.category)} — ${esc(x.description)}</h3>
+          <div class="fin-ap-meta">
+            <span>${icon('calendar', 13)} تاريخ المصروف: ${esc(fmtDate(x.expense_date))}</span>
+            <span>${icon('card', 13)} ${esc(METHODS[x.method] || x.method)}</span>
+            <span>${icon('user', 13)} طلبته: ${esc(x.created_by_name || '—')}</span>
+            <span>${icon('clock', 13)} ${esc(fmtDateTime(x.created_at))}</span>
+          </div>
+          <div class="fin-ap-wait ${wait.overdue ? 'overdue' : ''}">${icon(wait.overdue ? 'alert' : 'clock', 14)} ${esc(wait.label)}${wait.overdue ? ' · تجاوز مهلة المراجعة' : ''}</div>
+          ${x.created_by === store.user?.id ? '<div class="notice info mt-12">لا يمكنك اعتماد طلب أنشأتِه بنفسك؛ يلزم مستخدم مخوّل آخر.</div>' : `<div class="fin-ap-actions"><button class="btn btn-primary btn-sm" data-exp-approve="${x.id}">${icon('check', 14)} اعتماد المصروف</button><button class="btn btn-ghost btn-sm fin-ap-danger" data-exp-reject="${x.id}">${icon('x', 14)} رفض المصروف</button></div>`}
+        </article>`;
+      }).join('');
+
+      const refundHtml = refunds.map((r) => {
+        const wait = approvalWait(r.created_at, d.server_now);
+        return `<article class="fin-approval-card refund ${wait.overdue ? 'overdue' : ''}">
+          <div class="fin-ap-head"><span class="pill pill-purple no-dot">طلب استرداد</span><b class="num red-txt">${money(r.amount)}</b></div>
+          <h3>فاتورة <span class="num ltr">${esc(r.invoice_number)}</span> — ${esc(r.customer_name || 'عميلة نقدية')}</h3>
+          <div class="fin-ap-meta">
+            <span><b>السبب:</b> ${esc(r.reason)}</span>
+            <span>${esc(METHODS[r.method] || r.method)}</span>
+            <span>طلبته ${esc(r.created_by_name || '—')}</span>
+            <span>${esc(fmtDateTime(r.created_at))}</span>
+          </div>
+          <div class="fin-ap-wait ${wait.overdue ? 'overdue' : ''}">${icon(wait.overdue ? 'alert' : 'clock', 14)} ${esc(wait.label)}${wait.overdue ? ' · تجاوز مهلة المراجعة' : ''}</div>
+          <div class="fin-ap-lines">${(r.items || []).map((it) => `<div><span>${esc(it.name)} · كمية ${esc(it.qty)}</span><b class="num">${money(it.amount)}</b></div>`).join('')}</div>
+          ${r.created_by === store.user?.id ? '<div class="notice info mt-12">لا يمكنك اعتماد طلب استرداد أنشأتِه بنفسك — نحتاج اعتماد مستخدم آخر.</div>' : `<div class="fin-ap-actions"><button class="btn btn-primary btn-sm" data-ref-approve="${r.id}">${icon('check', 14)} اعتماد وتنفيذ الاسترداد</button><button class="btn btn-ghost btn-sm fin-ap-danger" data-ref-reject="${r.id}">${icon('x', 14)} رفض الاسترداد</button></div>`}
+        </article>`;
+      }).join('');
+
+      const total = expenses.length + refunds.length;
+      return `<div class="fin-approval-intro"><span class="kpi-icon amber">${icon('shield', 18)}</span><div><b>${total} طلب${total === 1 ? '' : 'ات'} بانتظار القرار</b><div class="small muted">المصروفات فوق الحد المحدد لا تدخل التقارير أو الخزنة قبل الاعتماد. الاسترداد لا يغيّر الفاتورة أو المخزون أو العمولة حتى اعتماده.</div></div></div>
+        ${expenses.length ? `<div class="fin-ap-section"><h3>${icon('receipt', 16)} مصروفات (${expenses.length})</h3><div class="fin-ap-grid">${expenseHtml}</div></div>` : ''}
+        ${refunds.length ? `<div class="fin-ap-section"><h3>${icon('refresh', 16)} استردادات (${refunds.length})</h3><div class="fin-ap-grid">${refundHtml}</div></div>` : ''}
+        ${!total ? emptyState('check-circle', 'لا توجد طلبات معلقة', 'ستظهر هنا المصروفات الكبيرة وطلبات الاسترداد التي تنتظر اعتماد مستخدم مخوّل.') : ''}`;
+    };
+
+    const renderHistory = () => {
+      const rows = [...(history.expenses || []).map((x) => ({ kind: 'مصروف', title: `${x.category} — ${x.description}`, amount: x.amount, status: x.status, by: x.approved_by_name || x.rejected_by_name || '—', at: x.approved_at || x.rejected_at || x.created_at, reason: x.rejection_reason || '' })), ...(history.refunds || []).map((r) => ({ kind: 'استرداد', title: `فاتورة ${r.invoice_number} — ${r.customer_name || 'عميلة نقدية'}`, amount: r.amount, status: r.status, by: r.approved_by_name || r.rejected_by_name || '—', at: r.approved_at || r.rejected_at || r.created_at, reason: r.rejection_reason || r.reason || '' }))]
+        .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+      return rows.length ? `<div class="fin-ap-history">${rows.map((r) => `<article class="fin-ap-history-row ${r.status}"><div class="fin-ap-history-status"><span class="pill pill-${r.status === 'approved' ? 'green' : 'red'} no-dot">${r.status === 'approved' ? 'معتمد' : 'مرفوض'}</span><span class="small muted">${esc(r.kind)}</span></div><div class="grow"><h3>${esc(r.title)}</h3><div class="tiny muted">بقرار ${esc(r.by)} · ${esc(fmtDateTime(r.at))}</div>${r.reason ? `<div class="fin-ap-reason"><b>سبب القرار:</b> ${esc(r.reason)}</div>` : ''}</div><b class="num ${r.status === 'approved' ? 'green-txt' : 'red-txt'}">${money(r.amount)}</b></article>`).join('')}</div>` : emptyState('clock', 'لا يوجد سجل اعتمادات سابق', 'ستظهر هنا القرارات المعتمدة والمرفوضة السابقة.');
+    };
+
     const total = expenses.length + refunds.length;
-    body.innerHTML = `<div class="fin-approval-intro"><span class="kpi-icon amber">${icon('lock', 18)}</span><div><b>${total} طلب${total === 1 ? '' : 'ات'} بانتظار القرار</b><div class="small muted">المصروفات فوق الحد المحدد لا تدخل التقارير أو الخزنة قبل الاعتماد. الاسترداد لا يغيّر الفاتورة أو المخزون أو العمولة حتى اعتماده.</div></div></div>
-      ${expenses.length ? `<div class="fin-ap-section"><h3>${icon('receipt', 16)} مصروفات (${expenses.length})</h3><div class="fin-ap-grid">${expenseHtml}</div></div>` : ''}
-      ${refunds.length ? `<div class="fin-ap-section"><h3>${icon('refresh', 16)} استردادات (${refunds.length})</h3><div class="fin-ap-grid">${refundHtml}</div></div>` : ''}
-      ${!total ? emptyState('check-circle', 'لا توجد طلبات معلقة', 'ستظهر هنا المصروفات الكبيرة وطلبات الاسترداد التي تنتظر اعتماد مستخدم آخر.') : ''}`;
-    qsa('[data-exp-approve]', body).forEach((b) => b.addEventListener('click', async () => {
-      const ok = await confirmDialog({ title: 'اعتماد المصروف', confirmText: 'اعتماد وتسجيل', message: 'سيُسجّل المصروف الآن في الحسابات، وسيُخصم من درج النقد إذا كان نقديًا. هل تريدين المتابعة؟' });
-      if (!ok) return;
-      try { await api.post(`/api/finance/expenses/${b.dataset.expApprove}/approve`, {}); toast('تم اعتماد المصروف وتسجيله', 'success'); loadApprovals(); }
-      catch (e) { toastError(e); }
-    }));
-    qsa('[data-exp-reject]').forEach((b) => b.addEventListener('click', () => rejectApprovalModal('رفض المصروف', 'سبب الرفض', async (reason) => {
-      await api.post(`/api/finance/expenses/${b.dataset.expReject}/reject`, { reason });
-    })));
-    qsa('[data-ref-approve]').forEach((b) => b.addEventListener('click', async () => {
-      const r = refunds.find((x) => x.id === Number(b.dataset.refApprove));
-      const ok = await confirmDialog({ title: 'اعتماد استرداد نهائي', danger: true, confirmText: 'اعتماد ورد المبلغ', message: `سيُرد ${money(r?.amount)} من الخزنة المفتوحة، ويُحدّث رصيد العميل والمخزون والعمولة. هذا القرار نهائي. هل تريدين المتابعة؟` });
-      if (!ok) return;
-      try { await api.post(`/api/finance/refunds/${b.dataset.refApprove}/approve`, {}); toast('تم اعتماد الاسترداد وتنفيذه', 'success'); loadApprovals(); }
-      catch (e) { toastError(e); }
-    }));
-    qsa('[data-ref-reject]').forEach((b) => b.addEventListener('click', () => rejectApprovalModal('رفض طلب الاسترداد', 'سبب الرفض', async (reason) => {
-      await api.post(`/api/finance/refunds/${b.dataset.refReject}/reject`, { reason });
-    })));
+    body.innerHTML = `<div class="fin-approval-toolbar"><div class="segmented gold" id="fin-ap-view"><button data-view="pending" class="active">بانتظار القرار (${total})</button><button data-view="history">السجل السابق</button></div></div><div id="fin-ap-content">${renderPending()}</div>`;
+
+    qs('#fin-ap-view', body).addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      approvalView = b.dataset.view;
+      qsa('#fin-ap-view button', body).forEach((x) => x.classList.toggle('active', x === b));
+      qs('#fin-ap-content', body).innerHTML = approvalView === 'pending' ? renderPending() : renderHistory();
+      bindApprovalPendingEvents();
+    });
+
+    const bindApprovalPendingEvents = () => {
+      qsa('[data-exp-approve]', body).forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirmDialog({ title: 'اعتماد المصروف', confirmText: 'اعتماد وتسجيل', message: 'سيُسجّل المصروف الآن في الحسابات، وسيُخصم من درج النقد إذا كان نقديًا. هل تريدين المتابعة؟' });
+        if (!ok) return;
+        try { await api.post(`/api/finance/expenses/${b.dataset.expApprove}/approve`, {}); toast('تم اعتماد المصروف وتسجيله', 'success'); loadApprovals(); } catch (e) { toastError(e); }
+      }));
+      qsa('[data-exp-reject]', body).forEach((b) => b.addEventListener('click', () => rejectApprovalModal('رفض المصروف', 'سبب رفض المصروف', async (reason) => { await api.post(`/api/finance/expenses/${b.dataset.expReject}/reject`, { reason }); })));
+      qsa('[data-ref-approve]', body).forEach((b) => b.addEventListener('click', async () => {
+        const r = refunds.find((x) => x.id === Number(b.dataset.refApprove));
+        const ok = await confirmDialog({ title: 'اعتماد استرداد نهائي', danger: true, confirmText: 'اعتماد وتنفيذ', message: `سيُرد ${money(r?.amount)} من الخزنة المفتوحة، ويُحدّث رصيد العميل والمخزون والعمولة. هذا القرار نهائي. هل تريدين المتابعة؟` });
+        if (!ok) return;
+        try { await api.post(`/api/finance/refunds/${b.dataset.refApprove}/approve`, {}); toast('تم اعتماد الاسترداد وتنفيذه', 'success'); loadApprovals(); } catch (e) { toastError(e); }
+      }));
+      qsa('[data-ref-reject]', body).forEach((b) => b.addEventListener('click', () => rejectApprovalModal('رفض طلب الاسترداد', 'سبب رفض الاسترداد', async (reason) => { await api.post(`/api/finance/refunds/${b.dataset.refReject}/reject`, { reason }); })));
+    };
+    bindApprovalPendingEvents();
   }
 
   function rejectApprovalModal(title, label, onSave, refresh = loadApprovals) {

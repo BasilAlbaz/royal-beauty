@@ -22,17 +22,20 @@ export async function render(el, ctx) {
       payments: [{ method: 'cash', amount: '', reference: '' }],
       allowCredit: false, notes: '', requestId: uid(), submitting: false, approval: null
     };
-    await loadInitialContext();
+    // Initial context loads after local helper functions are initialized below.
   } catch (e) {
     el.innerHTML = `<div class="card card-pad">${errorBlock(e.message)}</div>`;
     return;
   }
 
-  const svcById = (id) => S.catalog.services.find((s) => s.id === Number(id));
-  const empById = (id) => employees_all().find((e) => e.id === Number(id));
-  const employees_all = () => S.employees.concat(S.appointment?.items ? [] : []);
-  const pkgById = (id) => S.catalog.packages.find((p) => p.id === Number(id));
-  const prodById = (id) => S.catalog.products.find((p) => p.id === Number(id));
+  let keySeq = 0;
+  const employees_all = () => Array.isArray(S?.employees) ? S.employees : [];
+  const svcById = (id) => (S?.catalog?.services || []).find((s) => s.id === Number(id)) || null;
+  const empById = (id) => employees_all().find((e) => e.id === Number(id)) || null;
+  const pkgById = (id) => (S?.catalog?.packages || []).find((p) => p.id === Number(id)) || null;
+  const prodById = (id) => (S?.catalog?.products || []).find((p) => p.id === Number(id)) || null;
+
+  await loadInitialContext();
 
   async function loadInitialContext() {
     const { appointment, customer } = ctx.query;
@@ -42,7 +45,8 @@ export async function render(el, ctx) {
       if (ap) {
         for (const it of ap.items) {
           const s = svcById(it.service_id);
-          S.cart.push(mkServiceLine(it.service_id, { unit_price: s ? s.price : it.price, employee_id: it.employee_id, appointment_item_id: it.id }));
+          if (!s) continue;
+          S.cart.push(mkServiceLine(it.service_id, { unit_price: s.price, employee_id: it.employee_id, appointment_item_id: it.id }));
         }
       }
     } else if (customer) {
@@ -114,7 +118,6 @@ export async function render(el, ctx) {
   });
 
   /* ---------------- line helpers ---------------- */
-  let keySeq = 0;
   function mkServiceLine(serviceId, extra = {}) {
     const s = svcById(serviceId);
     return {

@@ -270,8 +270,6 @@ export async function render(el, ctx) {
     qs('#' + retryId)?.addEventListener('click', paintTab);
   }
 
-  await paintTab();
-
   /* ================= OVERVIEW ================= */
   async function loadOverview() {
     const body = qs('#proc-body');
@@ -295,18 +293,18 @@ export async function render(el, ctx) {
     const seenInv = new Set();
     for (const i of [...(ov.overdue_invoices || []), ...(ov.upcoming || [])]) { if (!seenInv.has(i.id)) { seenInv.add(i.id); openInv.push(i); } }
     const openInvRows = openInv.slice(0, 6).map((i) => `<tr class="proc-click" data-ov-inv="${i.id}">
-      <td><div class="cell-main num ltr">${esc(i.number)}</div><div class="cell-sub">${esc(i.supplier_name)}</div></td>
-      <td class="num" style="white-space:nowrap">${esc(fmtDate(i.due_date))}</td>
-      <td>${i.overdue ? `<span class="pill pill-red no-dot">متأخرة ${esc(i.days_overdue)} يوم</span>` : `<span class="pill pill-blue no-dot">مستحقة</span>`}</td>
-      <td class="num bold ${i.overdue ? 'red-txt' : ''}">${money(i.balance)}</td>
+      <td class="proc-stack-main"><div class="cell-main num ltr">${esc(i.number)}</div><div class="cell-sub">${esc(i.supplier_name)}</div></td>
+      <td class="num" data-label="الاستحقاق"><span class="proc-nowrap">${esc(fmtDate(i.due_date))}</span></td>
+      <td data-label="الحالة">${i.overdue ? `<span class="pill pill-red no-dot">متأخرة ${esc(i.days_overdue)} يوم</span>` : `<span class="pill pill-blue no-dot">مستحقة</span>`}</td>
+      <td class="num bold ${i.overdue ? 'red-txt' : ''}" data-label="المتبقي">${money(i.balance)}</td>
       <td class="actions"><button class="btn btn-ghost btn-sm" type="button" data-ov-inv="${i.id}">عرض</button></td>
     </tr>`).join('');
     const openOrdRows = (ov.open_orders || []).slice(0, 6).map((o) => `<tr class="proc-click" data-ov-po="${o.id}">
-      <td><div class="cell-main num ltr">${esc(o.number)}</div><div class="cell-sub">${esc(o.supplier_name || '')}</div></td>
-      <td class="num" style="white-space:nowrap">${o.expected_date ? `<span class="${o.expected_date < ov.today ? 'red-txt bold' : ''}">${esc(fmtDate(o.expected_date))}</span>` : '<span class="muted">—</span>'}</td>
-      <td style="min-width:110px"><div class="proc-progress"><span style="width:${Number(o.received_pct) || 0}%"></span></div><div class="cell-sub num">${esc(o.received_pct || 0)}%</div></td>
-      <td class="num">${money(o.subtotal)}</td>
-      <td>${poStatusPill(o.status)}</td>
+      <td class="proc-stack-main"><div class="cell-main num ltr">${esc(o.number)}</div><div class="cell-sub">${esc(o.supplier_name || '')}</div></td>
+      <td class="num" data-label="التسليم"><span class="proc-nowrap ${o.expected_date && o.expected_date < ov.today ? 'red-txt bold' : ''}">${o.expected_date ? esc(fmtDate(o.expected_date)) : '<span class="muted">—</span>'}</span></td>
+      <td data-label="الاستلام" style="min-width:78px"><div class="proc-progress"><span style="width:${Number(o.received_pct) || 0}%"></span></div><div class="cell-sub num">${esc(o.received_pct || 0)}%</div></td>
+      <td class="num" data-label="الإجمالي">${money(o.subtotal)}</td>
+      <td data-label="الحالة">${poStatusPill(o.status)}</td>
       <td class="actions"><button class="btn btn-ghost btn-sm" type="button" data-ov-po="${o.id}">عرض</button></td>
     </tr>`).join('');
     const lowRows = (ov.low_stock || []).map((p) => {
@@ -318,10 +316,10 @@ export async function render(el, ctx) {
       </div>`;
     }).join('');
     const recentRows = (ov.recent_invoices || []).slice(0, 6).map((i) => `<tr class="proc-click" data-ov-inv="${i.id}">
-      <td><div class="cell-main num ltr">${esc(i.number)}</div><div class="cell-sub">${esc(i.supplier_name)}</div></td>
-      <td class="num" style="white-space:nowrap">${esc(fmtDate(i.invoice_date))}</td>
-      <td class="num bold">${money(i.total)}</td>
-      <td>${invStatusPill(i.status)}</td>
+      <td class="proc-stack-main"><div class="cell-main num ltr">${esc(i.number)}</div><div class="cell-sub">${esc(i.supplier_name)}</div></td>
+      <td class="num" data-label="التاريخ"><span class="proc-nowrap">${esc(fmtDate(i.invoice_date))}</span></td>
+      <td class="num bold" data-label="الإجمالي">${money(i.total)}</td>
+      <td data-label="الحالة">${invStatusPill(i.status)}</td>
     </tr>`).join('');
 
     body.innerHTML = `
@@ -347,14 +345,14 @@ export async function render(el, ctx) {
             <div><h3>${icon('clock', 16)} فواتير مستحقة ومتأخرة</h3><div class="sub">أقرب الاستحقاقات أولًا — المتأخرة تظهر باللون الأحمر</div></div>
             <button class="btn btn-ghost btn-sm" type="button" data-goto-tab="invoices">كل الفواتير ${icon('arrow-left', 14)}</button>
           </div>
-          ${openInvRows.length ? `<div class="table-wrap"><table class="table proc-table"><thead><tr><th>الفاتورة / المورد</th><th>الاستحقاق</th><th>الحالة</th><th>المتبقي</th><th></th></tr></thead><tbody>${openInvRows}</tbody></table></div>` : emptyState('check-circle', 'لا توجد فواتير مستحقة', 'كل فواتير المشتريات مسددة بالكامل.')}
+          ${openInvRows.length ? `<div class="table-wrap"><table class="table proc-table proc-stack"><thead><tr><th>الفاتورة / المورد</th><th>الاستحقاق</th><th>الحالة</th><th>المتبقي</th><th></th></tr></thead><tbody>${openInvRows}</tbody></table></div>` : emptyState('check-circle', 'لا توجد فواتير مستحقة', 'كل فواتير المشتريات مسددة بالكامل.')}
         </section>
         <section class="proc-card">
           <div class="proc-card-head">
             <div><h3>${icon('clipboard', 16)} أوامر الشراء المفتوحة</h3><div class="sub">المسودات والأوامر المُرسلة وغير المستلمة بالكامل</div></div>
             <button class="btn btn-ghost btn-sm" type="button" data-goto-tab="orders">كل الأوامر ${icon('arrow-left', 14)}</button>
           </div>
-          ${openOrdRows.length ? `<div class="table-wrap"><table class="table proc-table"><thead><tr><th>الأمر / المورد</th><th>التسليم</th><th>الاستلام</th><th>الإجمالي</th><th>الحالة</th><th></th></tr></thead><tbody>${openOrdRows}</tbody></table></div>` : emptyState('clipboard', 'لا توجد أوامر شراء مفتوحة', 'كل أوامر الشراء مكتملة أو ملغاة.')}
+          ${openOrdRows.length ? `<div class="table-wrap"><table class="table proc-table proc-stack"><thead><tr><th>الأمر / المورد</th><th>التسليم</th><th>الاستلام</th><th>الإجمالي</th><th>الحالة</th><th></th></tr></thead><tbody>${openOrdRows}</tbody></table></div>` : emptyState('clipboard', 'لا توجد أوامر شراء مفتوحة', 'كل أوامر الشراء مكتملة أو ملغاة.')}
         </section>
         <section class="proc-card">
           <div class="proc-card-head">
@@ -368,7 +366,7 @@ export async function render(el, ctx) {
             <div><h3>${icon('receipt', 16)} أحدث فواتير المشتريات</h3><div class="sub">آخر الفواتير المسجلة على الموردين</div></div>
             <button class="btn btn-ghost btn-sm" type="button" data-goto-tab="invoices">عرض الكل ${icon('arrow-left', 14)}</button>
           </div>
-          ${recentRows.length ? `<div class="table-wrap"><table class="table proc-table"><thead><tr><th>الفاتورة / المورد</th><th>التاريخ</th><th>الإجمالي</th><th>الحالة</th></tr></thead><tbody>${recentRows}</tbody></table></div>` : emptyState('receipt', 'لا توجد فواتير مشتريات بعد', 'سجّلي أول فاتورة مشتريات أو استلمي أمر شراء.')}
+          ${recentRows.length ? `<div class="table-wrap"><table class="table proc-table proc-stack"><thead><tr><th>الفاتورة / المورد</th><th>التاريخ</th><th>الإجمالي</th><th>الحالة</th></tr></thead><tbody>${recentRows}</tbody></table></div>` : emptyState('receipt', 'لا توجد فواتير مشتريات بعد', 'سجّلي أول فاتورة مشتريات أو استلمي أمر شراء.')}
         </section>
       </div>`;
 
@@ -443,7 +441,7 @@ export async function render(el, ctx) {
       qs('#ps-empty-new')?.addEventListener('click', () => openSupplierModal(null, { onDone: () => loadSuppliersTab() }));
       return;
     }
-    wrap.innerHTML = `<div class="table-wrap"><table class="table proc-table">
+    wrap.innerHTML = `<div class="table-wrap"><table class="table proc-table table-reflow-auto cols-2">
       <thead><tr><th>المورد</th><th>التصنيف</th><th>التواصل</th><th>مهلة السداد</th><th>آخر شراء</th><th>المستحق الحالي</th><th>متأخر</th><th>الحالة</th><th></th></tr></thead>
       <tbody>${list.map((x) => {
         const bal = Number(x.balance) || 0;
@@ -541,7 +539,7 @@ export async function render(el, ctx) {
       qs('#po-empty-new')?.addEventListener('click', () => openOrderModal(null, { onDone: () => loadOrdersTab() }));
       return;
     }
-    wrap.innerHTML = `<div class="table-wrap"><table class="table proc-table">
+    wrap.innerHTML = `<div class="table-wrap"><table class="table proc-table table-reflow-auto cols-2">
       <thead><tr><th>رقم الأمر</th><th>المورد</th><th>تاريخ الأمر</th><th>التسليم المتوقع</th><th>الحالة</th><th>الاستلام</th><th>الإجمالي</th><th>الفواتير</th><th></th></tr></thead>
       <tbody>${list.map((o) => {
         const open = ['draft', 'ordered', 'partially_received'].includes(o.status);
@@ -660,7 +658,7 @@ export async function render(el, ctx) {
       qs('#pi-empty-new')?.addEventListener('click', () => openInvoiceModal({ onDone: () => loadInvoicesTab() }));
       return;
     }
-    wrap.innerHTML = `<div class="table-wrap"><table class="table proc-table">
+    wrap.innerHTML = `<div class="table-wrap"><table class="table proc-table table-reflow-auto cols-2">
       <thead><tr><th>الفاتورة</th><th>المورد</th><th>تاريخ الفاتورة / الاستحقاق</th><th>الإجمالي</th><th>المدفوع</th><th>المرتجعات</th><th>المتبقي</th><th>الحالة</th><th></th></tr></thead>
       <tbody>${list.map((i) => {
         const voided = i.status === 'voided';
@@ -790,7 +788,7 @@ export async function render(el, ctx) {
       qs('#pp-empty-new')?.addEventListener('click', () => openPayModal({ onDone: () => loadPaymentsTab() }));
       return;
     }
-    wrap.innerHTML = `<div class="table-wrap"><table class="table proc-table">
+    wrap.innerHTML = `<div class="table-wrap"><table class="table proc-table table-reflow-auto cols-2">
       <thead><tr><th>رقم السند</th><th>المورد</th><th>على الفاتورة</th><th>تاريخ السداد</th><th>الطريقة</th><th>المرجع</th><th>المبلغ</th><th>بواسطة</th></tr></thead>
       <tbody>${filtered.map((p) => `<tr>
         <td><div class="cell-main num ltr">${esc(p.number)}</div>${p.notes ? `<div class="cell-sub proc-ellipsis" title="${esc(p.notes)}">${esc(p.notes)}</div>` : ''}</td>
@@ -859,12 +857,12 @@ export async function render(el, ctx) {
       </div>`;
     }).join('');
     const bySupRows = d.by_supplier.map((s) => `<tr>
-      <td><div class="cell-main">${esc(s.name)}</div><div class="cell-sub num ltr">${esc(s.code || '')}</div></td>
-      <td class="num">${esc(s.invoices)}</td>
-      <td class="num bold">${money(s.purchases)}</td>
-      <td class="num">${s.returns > 0 ? money(s.returns) : '<span class="muted">—</span>'}</td>
-      <td class="num green-txt">${money(s.payments)}</td>
-      <td class="num bold ${s.balance > 0.005 ? 'red-txt' : (s.balance < -0.005 ? 'green-txt' : '')}">${money(Math.abs(s.balance))}${s.balance < -0.005 ? ' <span class="small">(دائن)</span>' : ''}</td>
+      <td class="proc-stack-main"><div><div class="cell-main">${esc(s.name)}</div><div class="cell-sub num ltr">${esc(s.code || '')}</div></div></td>
+      <td class="num" data-label="الفواتير">${esc(s.invoices)}</td>
+      <td class="num bold proc-nowrap" data-label="المشتريات">${money(s.purchases)}</td>
+      <td class="num proc-nowrap" data-label="المرتجعات">${s.returns > 0 ? money(s.returns) : '<span class="muted">—</span>'}</td>
+      <td class="num green-txt proc-nowrap" data-label="المدفوعات">${money(s.payments)}</td>
+      <td class="num bold proc-nowrap ${s.balance > 0.005 ? 'red-txt' : (s.balance < -0.005 ? 'green-txt' : '')}" data-label="الرصيد الحالي">${money(Math.abs(s.balance))}${s.balance < -0.005 ? ' <span class="small">(دائن)</span>' : ''}</td>
     </tr>`).join('');
     const topProducts = d.top_products || [];
     const maxProd = Math.max(1, ...topProducts.map((p) => Number(p.amount) || 0));
@@ -903,7 +901,7 @@ export async function render(el, ctx) {
       <div class="proc-rep-grid2">
         <section class="proc-card">
           <div class="proc-card-head"><div><h3>${icon('users', 16)} المشتريات حسب المورد</h3><div class="sub">${d.by_supplier.length} مورد عليه حركات أو رصيد قائم</div></div></div>
-          ${d.by_supplier.length ? `<div class="table-wrap"><table class="table proc-table">
+          ${d.by_supplier.length ? `<div class="table-wrap"><table class="table proc-table proc-stack proc-by-sup">
             <thead><tr><th>المورد</th><th>الفواتير</th><th>المشتريات</th><th>المرتجعات</th><th>المدفوعات</th><th>الرصيد الحالي</th></tr></thead>
             <tbody>${bySupRows}</tbody></table></div>` : emptyState('users', 'لا توجد حركات في الفترة', 'جرّبي توسيع الفترة الزمنية.')}
         </section>
@@ -949,6 +947,10 @@ export async function render(el, ctx) {
     downloadCSV(`royal-beauty-procurement-report-${st.rep.from}_${st.rep.to}.csv`, rows);
     toast('تم تجهيز ملف التقرير', 'success', 1800);
   }
+
+  // Start loading only after every tab's state (sequences, filters, caches) is initialized,
+  // otherwise direct links like #/procurement?tab=invoices hit a temporal-dead-zone error.
+  await paintTab();
 }
 
 /* ================= MODALS & DRAWERS ================= */

@@ -26,7 +26,7 @@ const AUDIT_LABELS = {
   'supplier.created': 'إضافة مورد', 'supplier.updated': 'تعديل بيانات مورد',
   'po.created': 'إنشاء أمر شراء', 'po.updated': 'تعديل أمر شراء', 'po.ordered': 'إرسال أمر شراء للمورد', 'po.cancelled': 'إلغاء أمر شراء', 'po.received': 'استلام أمر شراء',
   'purchase_invoice.created': 'تسجيل فاتورة مشتريات', 'purchase_invoice.voided': 'إلغاء فاتورة مشتريات', 'supplier_payment.created': 'سداد لمورد', 'purchase_return.created': 'تسجيل مرتجع مشتريات',
-  'settings.updated': 'تعديل الإعدادات', 'user.created': 'إضافة مستخدم', 'user.updated': 'تعديل مستخدم', 'user.updated_password': 'تغيير كلمة مرور',
+  'settings.updated': 'تعديل الإعدادات', 'user.created': 'إضافة مستخدم', 'user.updated': 'تعديل مستخدم', 'user.updated_password': 'تغيير كلمة مرور', 'user.password_changed': 'تغيير كلمة المرور وإبطال الجلسات', 'user.deactivated': 'تعطيل الحساب وإبطال الجلسات', 'user.sessions_revoked': 'إبطال جميع الجلسات', 'user.session_terminated': 'إنهاء جلسة واحدة',
   'loyalty.adjusted': 'تعديل نقاط ولاء', 'discount.approved': 'اعتماد خصم',
   'hr.attendance_recorded': 'تسجيل حضور وانصراف', 'hr.attendance_deleted': 'حذف سجل حضور',
   'hr.clock_in': 'تسجيل حضور ذاتي', 'hr.clock_out': 'تسجيل انصراف ذاتي',
@@ -195,11 +195,12 @@ export async function render(el, ctx) {
           <td class="small">${u.employee_name ? esc(u.employee_name) : '<span class="muted">—</span>'}</td>
           <td>${u.is_active ? '<span class="pill pill-green no-dot">نشط</span>' : '<span class="pill pill-neutral no-dot">موقوف</span>'}</td>
           <td class="num small">${esc(fmtDate(u.created_at))}</td>
-          <td class="text-left"><button class="btn btn-ghost btn-sm" data-uedit="${u.id}">${icon('edit', 14)} تعديل</button></td>
+          <td class="text-left flex gap-6"><button class="btn btn-ghost btn-sm" data-usessions="${u.id}">${icon('lock', 14)} الجلسات</button><button class="btn btn-ghost btn-sm" data-uedit="${u.id}">${icon('edit', 14)} تعديل</button></td>
         </tr>`).join('')}</tbody></table></div>`;
     qs('#us-search', body).addEventListener('input', debounce(() => { uSearch = qs('#us-search', body).value.trim(); paintUsers(); const inp = qs('#us-search'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }, 250));
     qs('#us-new', body).addEventListener('click', () => openUserModal(null));
     body.querySelectorAll('[data-uedit]').forEach((b) => b.addEventListener('click', () => openUserModal(users.find((u) => u.id === Number(b.dataset.uedit)))));
+    body.querySelectorAll('[data-usessions]').forEach((b) => b.addEventListener('click', () => openSessionModal(users.find((u) => u.id === Number(b.dataset.usessions)))));
   }
 
   function openUserModal(user) {
@@ -250,6 +251,36 @@ export async function render(el, ctx) {
         if (isEdit && user.id === store.user.id) refreshPendingCount();
         await loadUsers();
       } catch (e) { errEl.textContent = e.message; errEl.classList.remove('hidden'); setLoading(ev.currentTarget, false); }
+    });
+  }
+
+  /* ================= USER SESSIONS ================= */
+  async function openSessionModal(user) {
+    if (!user) return;
+    let data = { sessions: [] };
+    try { data = await api.get(`/api/users/${user.id}/sessions`); } catch (e) { toast(e.message, 'error'); return; }
+    const rows = (data.sessions || []).map((s) => `
+      <div class="flex-between mb-8" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px">
+        <div><div class="bold num ltr">${esc(s.id)}</div><div class="small muted">بدأت: ${esc(fmtDateTime(s.created_at))}</div><div class="tiny muted">تنتهي: ${esc(fmtDateTime(s.expires_at))}</div></div>
+        <button class="btn btn-danger btn-sm" data-term="${esc(s.id)}">${icon('x', 14)} إنهاء الجلسة</button>
+      </div>`).join('') || '<div class="empty"><div class="small muted">لا توجد جلسات نشطة لهذا المستخدم.</div></div>';
+    const mh = openModal({
+      title: `جلسات المستخدم: ${user.full_name}`, en: 'Active Sessions', size: 'md',
+      body: `<div class="mb-12">يمكنك إنهاء جلسة محددة أو كل الجلسات؛ لن يستطيع المستخدم الاستمرار حتى يسجل الدخول من جديد.</div>${rows}`,
+      footer: `<button class="btn btn-ghost" data-close>إغلاق</button><button class="btn btn-danger" id="us-revoke-all">${icon('logout', 15)} إنهاء جميع الجلسات</button>`
+    });
+    qs('[data-close]', mh.el)?.addEventListener('click', () => mh.close());
+    mh.el.querySelectorAll('[data-term]').forEach((b) => b.addEventListener('click', async () => {
+      const ok = await confirmDialog({ title: 'إنهاء الجلسة', danger: true, confirmText: 'إنهاء', message: 'سيُلغى الوصول من هذا الجهاز. هل تريدين المتابعة؟' });
+      if (!ok) return;
+      try { await api.del(`/api/users/${user.id}/sessions/${encodeURIComponent(b.dataset.term)}`); toast('تم إنهاء الجلسة', 'success'); mh.close(); }
+      catch (e) { toast(e.message, 'error'); }
+    }));
+    qs('#us-revoke-all', mh.el)?.addEventListener('click', async () => {
+      const ok = await confirmDialog({ title: 'إنهاء جميع الجلسات', danger: true, confirmText: 'إنهاء الكل', message: `سيُجبر المستخدم «${user.full_name}» على تسجيل الدخول من جديد من جميع الأجهزة.` });
+      if (!ok) return;
+      try { await api.post(`/api/users/${user.id}/sessions/revoke-all`); toast('تم إنهاء جميع الجلسات', 'success'); mh.close(); }
+      catch (e) { toast(e.message, 'error'); }
     });
   }
 

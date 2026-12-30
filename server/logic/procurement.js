@@ -474,11 +474,10 @@ export function recordSupplierPayment(body, userId) {
     }
     const number = nextSupplierPayNo(paymentDate);
     const now = nowLocal();
-    const desc = `سداد ${invoice ? `فاتورة مشتريات ${invoice.number}` : 'على الحساب'} — ${supplier.name} (${number})`;
-    const expenseId = run(
-      'INSERT INTO expenses(category, description, amount, expense_date, method, register_session_id, created_by, created_at) VALUES(?,?,?,?,?,?,?,?)',
-      PURCHASE_EXPENSE_CATEGORY, desc, amount, paymentDate, method, sessionId, userId, now
-    ).id;
+    // Supplier settlement is a liability/cash settlement, not an operating expense.
+    // Inventory is recognized as COGS only when a product is consumed or sold.
+    // expense_id remains nullable for backward/schema compatibility; new purchases never create an expense.
+    const expenseId = null;
     const payId = run(
       `INSERT INTO supplier_payments(number, supplier_id, invoice_id, amount, method, payment_date, reference, notes, expense_id, session_id, created_by, created_at)
        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,

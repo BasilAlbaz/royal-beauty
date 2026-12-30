@@ -1,5 +1,5 @@
 import { all, get, run, tx, audit, getSettings, writeSetting, DEFAULT_SETTINGS } from '../db.js';
-import { ROLE_LABELS, hashPassword, publicUser, hasPerm } from '../auth.js';
+import { ROLE_LABELS, hashPassword, publicUser, hasPerm, destroyUserSessions, listUserSessions, destroyUserSession } from '../auth.js';
 import { HttpError, nowLocal, todayLocal } from '../util.js';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -122,10 +122,37 @@ export default function register(r) {
       const pw = data.password ? hashPassword(data.password) : existing.password_hash;
       run('UPDATE users SET full_name=?, role=?, is_active=?, employee_id=?, password_hash=? WHERE id=?',
         data.full_name, data.role, data.is_active, data.employee_id, pw, id);
+      if (data.password || !data.is_active) {
+        destroyUserSessions(id);
+        audit(ctx.user.id, data.password ? 'user.password_changed' : 'user.deactivated', 'user', id, {
+          revoked_sessions: true, role: data.role, is_active: data.is_active
+        });
+      }
       audit(ctx.user.id, data.password ? 'user.updated_password' : 'user.updated', 'user', id, { role: data.role, is_active: data.is_active, employee_id: data.employee_id });
       const row = get('SELECT * FROM users WHERE id = ?', id);
       return publicUser(row);
     });
+  });
+
+  // ---------------- Sessions ----------------
+  r.get('/api/users/:id/sessions', 'users.manage', (ctx) => ({
+    user_id: Number(ctx.params.id), sessions: listUserSessions(Number(ctx.params.id))
+  }));
+
+  r.delete('/api/users/:id/sessions/:sessionId', 'users.manage', (ctx) => {
+    const userId = Number(ctx.params.id), sessionId = String(ctx.params.sessionId || '').trim();
+    const removed = destroyUserSession(userId, sessionId);
+    audit(ctx.user.id, 'user.session_terminated', 'user', userId, { session_id: sessionId, removed });
+    return { removed: !!removed };
+  });
+
+  r.post('/api/users/:id/sessions/revoke-all', 'users.manage', (ctx) => {
+    const userId = Number(ctx.params.id);
+    const existing = get('SELECT id FROM users WHERE id = ?', userId);
+    if (!existing) throw new HttpError(404, 'المستخدم غير موجود');
+    destroyUserSessions(userId);
+    audit(ctx.user.id, 'user.sessions_revoked', 'user', userId, { revoked_all: true });
+    return { revoked: true };
   });
 
   // ---------------- Audit log ----------------

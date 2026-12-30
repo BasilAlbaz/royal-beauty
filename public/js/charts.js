@@ -98,9 +98,10 @@ export function barList(items, opts = {}) {
   return `<div class="bar-list">${items.map((it) => {
     const val = Number(it.value ?? it.count ?? 0);
     const w = Math.max(2, Math.round((Math.abs(val) / max) * 100));
-    const share = it.sharePct !== undefined ? it.sharePct : (total ? (Math.abs(val) / total) * 100 : 0);
+    const hasShare = it.sharePct !== undefined && it.sharePct !== null && Number.isFinite(Number(it.sharePct));
+    const share = hasShare ? Number(it.sharePct) : 0;
     return `<div class="bar-row">
-      <div class="bar-top"><span class="bar-label">${esc(it.label)}</span><span class="bar-val num">${esc(format(val))}${showPct && it.sharePct !== undefined ? ` <span class="muted tiny">· ${Number(it.sharePct).toFixed(1)}%</span>` : ''}</span></div>
+      <div class="bar-top"><span class="bar-label">${esc(it.label)}</span><span class="bar-val num">${esc(format(val))}${showPct && hasShare ? ` <span class="muted tiny">· ${share.toFixed(1)}%</span>` : ''}</span></div>
       <div class="bar-track"><span class="bar-fill" style="width:${w}%;background:${it.color || color}"></span></div>
     </div>`;
   }).join('')}</div>`;

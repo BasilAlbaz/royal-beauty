@@ -59,7 +59,7 @@ export const TABLES = [
   'commission_ledger', 'stock_movements', 'register_sessions', 'customer_package_items', 'customer_packages',
   'package_items', 'packages', 'appointment_history', 'appointment_resources', 'appointment_items', 'appointments', 'customers',
   'service_resource_requirements', 'service_consumables', 'service_employees', 'resource_downtime', 'resources', 'resource_groups', 'employee_shifts', 'employees', 'services', 'service_categories',
-  'products', 'sessions', 'users', 'settings', 'counters'
+  'products', 'login_attempts', 'sessions', 'users', 'settings', 'counters'
 ];
 
 // HR & Payroll tables — kept in one block so fresh schema creation and the versioned migration share the exact same DDL.
@@ -270,6 +270,12 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS login_attempts (
+  key TEXT PRIMARY KEY,
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL DEFAULT 0);
@@ -634,6 +640,17 @@ export const MIGRATIONS = [
     up() {
       if (!hasColumn('appointments', 'hold_expires_at')) db.exec('ALTER TABLE appointments ADD COLUMN hold_expires_at TEXT');
       db.exec('CREATE INDEX IF NOT EXISTS idx_appointments_online ON appointments(source, status, hold_expires_at);');
+    }
+  },
+  {
+    id: '008_session_hardening',
+    up() {
+      db.exec(`CREATE TABLE IF NOT EXISTS login_attempts (
+        key TEXT PRIMARY KEY,
+        failed_count INTEGER NOT NULL DEFAULT 0,
+        locked_until TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+      );`);
     }
   }
 ];

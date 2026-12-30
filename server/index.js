@@ -108,7 +108,23 @@ async function handleApi(req, res, url, pathname) {
   let user = null, token = null;
   if (route.perms !== null) {
     const header = String(req.headers.authorization || '');
-    token = header.startsWith('Bearer ') ? header.slice(7).trim() : null;
+    const bearer = header.startsWith('Bearer ') ? header.slice(7).trim() : null;
+    let cookieToken = null;
+    const cookieHeader = String(req.headers.cookie || '');
+    const cookieMatch = cookieHeader.split(';').map((v) => v.trim()).find((v) => v.startsWith('rb_session='));
+    if (cookieMatch) {
+      try { cookieToken = decodeURIComponent(cookieMatch.slice('rb_session='.length)); } catch { cookieToken = null; }
+    }
+    token = bearer || cookieToken;
+
+    if (!bearer && cookieToken && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) {
+      const origin = String(req.headers.origin || '').trim();
+      if (origin) {
+        let hostOrigin = null;
+        try { hostOrigin = new URL(req.headers.host ? `http://${req.headers.host}` : 'http://localhost').origin; } catch { hostOrigin = null; }
+        if (hostOrigin && origin !== hostOrigin) throw new HttpError(403, 'طلب غير موثوق من Origin خارجي', 'csrf_origin');
+      }
+    }
     user = getUserByToken(token);
     if (!user) throw new HttpError(401, 'انتهت الجلسة — سجّلي الدخول من جديد', 'unauthorized');
     if (route.perms !== '*') {

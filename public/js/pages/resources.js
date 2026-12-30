@@ -448,26 +448,26 @@ export async function render(el, ctx) {
         const b = row.b;
         return `<tr>
           <td class="num" style="white-space:nowrap">${esc(fmtDate(b.start_at))}</td>
-          <td><div class="cell-main">${esc(b.resource_name)}</div><div class="cell-sub"><span class="num ltr">${esc(b.resource_code)}</span> · ${esc(b.group_name)}</div></td>
+          <td class="t-wide"><div class="cell-main">${esc(b.resource_name)}</div><div class="cell-sub"><span class="num ltr">${esc(b.resource_code)}</span> · ${esc(b.group_name)}</div></td>
           <td class="num" style="white-space:nowrap">${esc(timeRange(b.start_at, b.block_end))}</td>
           <td><span class="pill pill-blue no-dot">حجز</span></td>
-          <td><b>${esc(b.service_name)}</b><div class="cell-sub">${esc(b.customer_name)} · ${esc(b.employee_name)} · <span class="num ltr">${esc(b.appointment_code)}</span></div></td>
+          <td class="t-wide"><b>${esc(b.service_name)}</b><div class="cell-sub">${esc(b.customer_name)} · ${esc(b.employee_name)} · <span class="num ltr">${esc(b.appointment_code)}</span></div></td>
           <td>${appStatusPill(b.status)}</td>
         </tr>`;
       }
       const d = row.d;
       return `<tr class="res-maint-row">
         <td class="num" style="white-space:nowrap">${esc(fmtDate(d.start_at))}</td>
-        <td><div class="cell-main">${esc(d.resource_name)}</div><div class="cell-sub"><span class="num ltr">${esc(d.resource_code)}</span> · ${esc(d.group_name)}</div></td>
+        <td class="t-wide"><div class="cell-main">${esc(d.resource_name)}</div><div class="cell-sub"><span class="num ltr">${esc(d.resource_code)}</span> · ${esc(d.group_name)}</div></td>
         <td class="num" style="white-space:nowrap">${esc(timeRange(d.start_at, d.end_at))}</td>
         <td><span class="pill pill-amber no-dot">صيانة / توقف</span></td>
-        <td><b>${esc(d.reason)}</b><div class="cell-sub">بواسطة ${esc(d.created_by_name || '—')}</div></td>
+        <td class="t-wide"><b>${esc(d.reason)}</b><div class="cell-sub">بواسطة ${esc(d.created_by_name || '—')}</div></td>
         <td><span class="pill pill-amber">متوقف</span></td>
       </tr>`;
     }).join('');
     out.innerHTML = `
       <div class="res-sum-line"><span>${icon('calendar', 14)} ${esc(fmtDate(data.from))} – ${esc(fmtDate(data.to))}</span><span>${esc((data.bookings || []).length)} حجز</span><span>${esc((data.downtime || []).length)} فترة توقف</span></div>
-      <div class="table-wrap"><table class="table res-table">
+      <div class="table-wrap"><table class="table res-table table-reflow-auto cols-2">
         <thead><tr><th>التاريخ</th><th>المورد</th><th>الوقت</th><th>النوع</th><th>التفاصيل</th><th>الحالة</th></tr></thead>
         <tbody>${tableRows}</tbody>
       </table></div>`;
@@ -527,12 +527,12 @@ export async function render(el, ctx) {
         <td class="num" style="white-space:nowrap">${esc(fmtDateTime(d.start_at))}</td>
         <td class="num" style="white-space:nowrap">${esc(fmtDateTime(d.end_at))}</td>
         <td class="num" style="white-space:nowrap">${hoursLabel((new Date(d.end_at) - new Date(d.start_at)) / 60000)}</td>
-        <td><b>${esc(d.reason)}</b><div class="cell-sub">سُجّل بواسطة ${esc(d.created_by_name || '—')} · ${esc(fmtDateTime(d.created_at))}</div></td>
+        <td class="t-wide"><b>${esc(d.reason)}</b><div class="cell-sub">سُجّل بواسطة ${esc(d.created_by_name || '—')} · ${esc(fmtDateTime(d.created_at))}</div></td>
         <td><span class="pill pill-${pillCls}">${esc(state)}</span></td>
         <td class="actions">${isActive && manage ? `<button class="btn btn-ghost btn-sm proc-danger-btn" type="button" data-act="cancel-maint" data-id="${d.id}">${icon('x', 14)} إلغاء</button>` : ''}</td>
       </tr>`;
     }).join('');
-    out.innerHTML = `<div class="table-wrap"><table class="table res-table">
+    out.innerHTML = `<div class="table-wrap"><table class="table res-table table-reflow-auto cols-2">
       <thead><tr><th>المورد</th><th>من</th><th>إلى</th><th>المدة</th><th>السبب</th><th>الحالة</th><th></th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table></div>`;
@@ -599,12 +599,12 @@ export async function render(el, ctx) {
         <td class="num">${esc(hoursLabel(row.downtime_minutes))}</td>
         <td class="num">${esc(hoursLabel(row.available_minutes))}</td>
         <td class="num bold">${esc(hoursLabel(row.booked_minutes))}</td>
-        <td style="min-width:150px"><div class="res-util-cell"><div class="res-bar"><span class="${p >= 85 ? 'hot' : p >= 50 ? 'mid' : ''}" style="width:${Math.min(100, Math.max(0, p))}%"></span></div><b class="num">${esc(p)}%</b></div></td>
+        <td class="t-wide" style="min-width:150px"><div class="res-util-cell"><div class="res-bar"><span class="${p >= 85 ? 'hot' : p >= 50 ? 'mid' : ''}" style="width:${Math.min(100, Math.max(0, p))}%"></span></div><b class="num">${esc(p)}%</b></div></td>
         <td class="num">${esc(row.appointments || 0)}</td>
       </tr>`;
     }).join('');
     out.innerHTML = `${kpis}
-      <div class="table-wrap"><table class="table res-table">
+      <div class="table-wrap"><table class="table res-table table-reflow-auto">
         <thead><tr><th>المورد</th><th>ساعات التشغيل</th><th>توقف</th><th>متاح</th><th>محجوز</th><th>نسبة الإشغال</th><th>حجوزات</th></tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table></div>`;
@@ -672,11 +672,11 @@ export async function render(el, ctx) {
         <td><div class="cell-main">${esc(s.name)} ${s.is_active ? '' : '<span class="pill pill-neutral no-dot">موقوفة</span>'}</div><div class="cell-sub">${esc(cats.get(s.category_id) || '')}${s.description ? ' · ' + esc(s.description) : ''}</div></td>
         <td class="num" style="white-space:nowrap">${esc(durLabel(s.duration_min))}<div class="cell-sub">تنظيف ${esc(s.buffer_min || 0)} د</div></td>
         <td class="num" style="white-space:nowrap">${money(s.price)}</td>
-        <td><div class="res-req-chips">${chips}</div></td>
+        <td class="t-wide"><div class="res-req-chips">${chips}</div></td>
         <td class="actions">${manage ? `<button class="btn btn-ghost btn-sm" type="button" data-act="edit-req" data-id="${s.id}">${icon('edit', 14)} تعديل المتطلبات</button>` : ''}</td>
       </tr>`;
     }).join('');
-    out.innerHTML = `<div class="table-wrap"><table class="table res-table">
+    out.innerHTML = `<div class="table-wrap"><table class="table res-table table-reflow-auto cols-2">
       <thead><tr><th>الخدمة</th><th>المدة</th><th>السعر</th><th>الموارد المطلوبة</th><th></th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table></div>`;

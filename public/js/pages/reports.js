@@ -91,21 +91,20 @@ export async function render(el, ctx) {
       <div class="rep-grid-2">
         <div class="card">
           <div class="card-head"><div><h3>الخدمات والمنتجات الأكثر إيرادًا <span class="en">Top Services</span></h3><div class="sub">أعلى 10 أصناف من حيث صافي الإيراد</div></div></div>
-          <div class="card-body">${d.top_services.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>الصنف</th><th>الكمية</th><th>الإيراد</th><th>المتوسط</th></tr></thead><tbody>${d.top_services.map((x, i) => `<tr>
-            <td><span class="rank-num">${i + 1}</span></td>
-            <td class="bold">${esc(x.name)}</td>
-            <td class="num">${fmtNum(x.qty)}</td>
-            <td class="num bold">${money(x.revenue)}</td>
-            <td class="num muted">${money(x.qty > 0 ? x.revenue / x.qty : 0)}</td>
+          <div class="card-body">${d.top_services.length ? `<div class="table-wrap"><table class="table table-reflow"><thead><tr><th>الصنف</th><th>الكمية</th><th>الإيراد</th><th>المتوسط</th></tr></thead><tbody>${d.top_services.map((x, i) => `<tr>
+            <td class="t-primary"><span class="rank-num">${i + 1}</span><b>${esc(x.name)}</b></td>
+            <td class="num" data-label="الكمية">${fmtNum(x.qty)}</td>
+            <td class="num bold" data-label="الإيراد">${money(x.revenue)}</td>
+            <td class="num muted" data-label="المتوسط">${money(x.qty > 0 ? x.revenue / x.qty : 0)}</td>
           </tr>`).join('')}</tbody></table></div>` : emptyState('sparkles', 'لا توجد مبيعات في الفترة')}</div>
         </div>
         <div class="card">
           <div class="card-head"><div><h3>أداء الأخصائيات <span class="en">Team Performance</span></h3><div class="sub">الإيراد والعمولات المستحقة خلال الفترة</div></div></div>
-          <div class="card-body">${d.top_employees.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>الأخصائية</th><th>عدد الخدمات</th><th>الإيراد</th><th>العمولة</th></tr></thead><tbody>${d.top_employees.map((e) => `<tr>
-            <td><div style="display:flex;align-items:center;gap:8px">${avatarHtml(e.name, e.color, 'sm')}<b>${esc(e.name)}</b></div></td>
-            <td class="num">${fmtNum(e.services_count)}</td>
-            <td class="num bold">${money(e.revenue)}</td>
-            <td class="num ${Number(e.commission) < 0 ? 'red' : ''}">${money(e.commission)}</td>
+          <div class="card-body">${d.top_employees.length ? `<div class="table-wrap"><table class="table table-reflow"><thead><tr><th>الأخصائية</th><th>عدد الخدمات</th><th>الإيراد</th><th>العمولة</th></tr></thead><tbody>${d.top_employees.map((e) => `<tr>
+            <td class="t-primary"><div class="rep-person">${avatarHtml(e.name, e.color, 'sm')}<b>${esc(e.name)}</b></div></td>
+            <td class="num" data-label="عدد الخدمات">${fmtNum(e.services_count)}</td>
+            <td class="num bold" data-label="الإيراد">${money(e.revenue)}</td>
+            <td class="num ${Number(e.commission) < 0 ? 'red' : ''}" data-label="العمولة">${money(e.commission)}</td>
           </tr>`).join('')}</tbody></table></div>` : emptyState('users', 'لا توجد خدمات منجزة في الفترة')}</div>
         </div>
       </div>
@@ -113,11 +112,10 @@ export async function render(el, ctx) {
       <div class="rep-grid-2">
         <div class="card">
           <div class="card-head"><div><h3>أفضل العميلات <span class="en">Top Clients</span></h3><div class="sub">أعلى 10 عميلات من حيث الإنفاق خلال الفترة</div></div></div>
-          <div class="card-body">${d.top_customers.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>العميلة</th><th>الفواتير</th><th>الإنفاق</th></tr></thead><tbody>${d.top_customers.map((c, i) => `<tr>
-            <td><span class="rank-num">${i + 1}</span></td>
-            <td><div style="display:flex;align-items:center;gap:8px">${avatarHtml(c.name, null, 'sm')}<div><a href="#/customers/${c.id}" class="bold">${esc(c.name)}</a><div class="cell-sub num ltr">${esc(c.phone || '')}</div></div></div></td>
-            <td class="num">${fmtNum(c.invoices_count)}</td>
-            <td class="num bold">${money(c.spent)}</td>
+          <div class="card-body">${d.top_customers.length ? `<div class="table-wrap"><table class="table table-reflow cols-2"><thead><tr><th>العميلة</th><th>الفواتير</th><th>الإنفاق</th></tr></thead><tbody>${d.top_customers.map((c, i) => `<tr>
+            <td class="t-primary"><span class="rank-num">${i + 1}</span><div class="rep-person">${avatarHtml(c.name, null, 'sm')}<div><a href="#/customers/${c.id}" class="bold">${esc(c.name)}</a><div class="cell-sub num ltr">${esc(c.phone || '')}</div></div></div></td>
+            <td class="num" data-label="الفواتير">${fmtNum(c.invoices_count)}</td>
+            <td class="num bold" data-label="الإنفاق">${money(c.spent)}</td>
           </tr>`).join('')}</tbody></table></div>` : emptyState('users', 'لا توجد فواتير في الفترة')}</div>
         </div>
         <div>

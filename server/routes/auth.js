@@ -22,11 +22,16 @@ export default function register(r) {
     clearLoginFailures(username.toLowerCase());
     const token = createSession(user.id);
     audit(user.id, 'auth.login', 'user', user.id, '');
+    if (ctx.res?.setHeader) {
+      const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+      ctx.res.setHeader('Set-Cookie', `rb_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${12 * 60 * 60}${secure}`);
+    }
     return { token, user: publicUser(user) };
   });
 
   r.post('/api/auth/logout', '*', (ctx) => {
     destroySession(ctx.token);
+    if (ctx.res?.setHeader) ctx.res.setHeader('Set-Cookie', 'rb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
     return { ok: true };
   });
 

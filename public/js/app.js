@@ -1,7 +1,7 @@
 // ROYAL BEAUTY — SPA bootstrap: auth, layout, hash router
 import { api, getToken, setToken } from './api.js';
 import { store, can, refreshPendingCount } from './store.js';
-import { qs, closeAllLayers, toast, toastError, loadingBlock, errorBlock } from './ui.js';
+import { qs, closeAllLayers, toast, toastError, loadingBlock, errorBlock, observeReflowTables } from './ui.js';
 import { icon } from './icons.js';
 import { esc, dateFullAr, todayStr, ROLES } from './format.js';
 import * as loginPage from './pages/login.js';
@@ -174,6 +174,7 @@ function layout() {
   qs('#tb-new-invoice')?.addEventListener('click', () => navigate('/pos'));
   document.title = `${centerName} — ROYAL BEAUTY`;
   refreshPendingCount();
+  observeReflowTables(qs('#page'));
 }
 
 function userAvatar(u, cls = '') {

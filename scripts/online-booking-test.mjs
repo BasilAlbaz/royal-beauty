@@ -1,6 +1,7 @@
 // Online booking (public page + reception inbox) invariants. Run only via the disposable isolated harness.
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
+import { resolveClientIp } from '../server/logic/online-booking.js';
 
 const BASE = process.env.RB_URL;
 if (!BASE || process.env.RB_ISOLATED_TEST !== '1') throw new Error('Run via npm run test:isolated; this suite mutates test data.');
@@ -28,6 +29,14 @@ function check(ok, label, detail = '') {
   checks++; if (!ok) failures++;
   console.log(`${ok ? 'PASS' : 'FAIL'} [assert] ${label}${ok ? '' : ` ${detail}`}`);
 }
+const oldTrust = process.env.RB_TRUST_PROXY_HOPS;
+delete process.env.RB_TRUST_PROXY_HOPS;
+check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-forwarded-for': '203.0.113.10' } }) === '10.0.0.5', 'proxy forwarding is ignored by default');
+process.env.RB_TRUST_PROXY_HOPS = '1';
+check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-forwarded-for': '203.0.113.10, 10.0.0.5' } }) === '203.0.113.10', 'trusted proxy resolves the real client IP');
+check(resolveClientIp({ socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-real-ip': '203.0.113.11' } }) === '203.0.113.11', 'trusted proxy accepts x-real-ip');
+if (oldTrust === undefined) delete process.env.RB_TRUST_PROXY_HOPS; else process.env.RB_TRUST_PROXY_HOPS = oldTrust;
+
 async function login(username) {
   token = '';
   const r = await raw('POST', '/api/auth/login', { username, password: 'royal123' });

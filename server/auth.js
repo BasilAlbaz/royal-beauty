@@ -100,6 +100,24 @@ export function destroySession(token) {
   if (token) run('DELETE FROM sessions WHERE token = ?', token);
 }
 
+export function destroyUserSessions(userId) {
+  if (Number.isInteger(userId)) run('DELETE FROM sessions WHERE user_id = ?', userId);
+}
+
+export function listUserSessions(userId) {
+  if (!Number.isInteger(userId)) return [];
+  return all("SELECT token, created_at, expires_at FROM sessions WHERE user_id = ? ORDER BY created_at DESC", userId)
+    .map((s) => ({ id: s.token.slice(0, 12), created_at: s.created_at, expires_at: s.expires_at }));
+}
+
+export function destroyUserSession(userId, sessionPrefix) {
+  if (!Number.isInteger(userId) || !sessionPrefix) return 0;
+  const row = get('SELECT token FROM sessions WHERE user_id = ? AND substr(token,1,12) = ? LIMIT 1', userId, sessionPrefix);
+  if (!row) return 0;
+  run('DELETE FROM sessions WHERE token = ?', row.token);
+  return 1;
+}
+
 export function getUserByToken(token) {
   if (!token) return null;
   const row = get('SELECT u.*, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?', token);
@@ -126,22 +144,39 @@ export function listRoles() {
   return Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label, permissions: permsFor(value) }));
 }
 
-// Lightweight in-memory login throttle: 8 failed attempts -> locked for 10 minutes
-const attempts = new Map();
+// Persistent login throttle: survives process restarts and is shared across workers.
+// 8 failed attempts within 10 minutes locks the username for 10 minutes.
 export function checkLoginThrottle(username) {
-  const rec = attempts.get(username);
-  if (!rec) return null;
-  if (rec.lockedUntil && rec.lockedUntil > Date.now()) {
-    return Math.ceil((rec.lockedUntil - Date.now()) / 60000);
+  const key = `user:${String(username).toLowerCase()}`;
+  const rec = get('SELECT failed_count, locked_until FROM login_attempts WHERE key=?', key);
+  if (!rec || !rec.locked_until) return null;
+  const lockedAt = Date.parse(String(rec.locked_until).replace(' ', 'T'));
+  const left = lockedAt - Date.now();
+  if (left <= 0) {
+    run('DELETE FROM login_attempts WHERE key=?', key);
+    return null;
   }
-  return null;
+  return Math.max(1, Math.ceil(left / 60000));
 }
 export function registerLoginFailure(username) {
-  const rec = attempts.get(username) || { count: 0, lockedUntil: 0 };
-  rec.count += 1;
-  if (rec.count >= 8) { rec.lockedUntil = Date.now() + 10 * 60000; rec.count = 0; }
-  attempts.set(username, rec);
+  const key = `user:${String(username).toLowerCase()}`;
+  const now = Date.now();
+  const rec = get('SELECT failed_count, locked_until FROM login_attempts WHERE key=?', key);
+  let count = rec ? Number(rec.failed_count || 0) : 0;
+  let lockedUntil = rec?.locked_until ? Date.parse(String(rec.locked_until).replace(' ', 'T')) : 0;
+  if (lockedUntil && lockedUntil <= now) { count = 0; lockedUntil = 0; }
+  count += 1;
+  if (count >= 8) {
+    lockedUntil = now + 10 * 60000;
+    count = 0;
+  }
+  const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+  run(`INSERT INTO login_attempts(key, failed_count, locked_until, updated_at) VALUES(?,?,?,?)
+       ON CONFLICT(key) DO UPDATE SET failed_count=excluded.failed_count, locked_until=excluded.locked_until, updated_at=excluded.updated_at`,
+    key, count, lockedUntil ? fmt(new Date(lockedUntil)) : '', fmt(new Date(now)));
 }
-export function clearLoginFailures(username) { attempts.delete(username); }
+export function clearLoginFailures(username) {
+  run('DELETE FROM login_attempts WHERE key=?', `user:${String(username).toLowerCase()}`);
+}
 
 export function activeEmployees() { return all('SELECT * FROM employees WHERE is_active = 1 ORDER BY id'); }

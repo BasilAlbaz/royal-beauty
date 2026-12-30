@@ -1203,6 +1203,10 @@ function onHashChange() {
   if (want === 'book' && !S.catalogue) enterBook();
 }
 async function init() {
+  if (location.protocol === 'file:') {
+    location.replace('http://localhost:4000/book');
+    return;
+  }
   root.addEventListener('click', onClick);
   root.addEventListener('input', onTextInput);
   root.addEventListener('change', onChange);

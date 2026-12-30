@@ -203,3 +203,42 @@ export async function copyText(text) {
 }
 export function renderInto(el, html) { el.innerHTML = html; return el; }
 export { debounce } from './format.js';
+
+/* ---------------- Responsive table cards ----------------
+   Tables marked .table-reflow-auto are annotated from their <thead> at runtime:
+   every body row gets a primary first cell, header labels on each cell, and a
+   full-width action row. This lets dense operational tables reflow into readable
+   cards on phones (matching the hand-annotated .table-reflow tables) without
+   repeating labels in every render template. */
+let reflowRoot = null, reflowObserver = null;
+export function decorateReflowTables(root = document) {
+  root.querySelectorAll('table.table-reflow-auto').forEach((table) => {
+    table.classList.add('table-reflow', 't-primary-stack');
+    const ths = Array.from(table.querySelectorAll('thead tr:last-child th')).map((th) => (th.textContent || '').trim());
+    table.querySelectorAll('tbody tr').forEach((tr) => {
+      if (tr.dataset.rfReady) return;
+      const tds = Array.from(tr.children).filter((c) => c.tagName === 'TD');
+      if (!tds.length || tds.some((td) => td.hasAttribute('colspan'))) return;
+      if (ths.length && tds.length !== ths.length) return;
+      tds.forEach((td, i) => {
+        if (i === 0) td.classList.add('t-primary');
+        if (!td.hasAttribute('data-label')) td.setAttribute('data-label', ths[i] || '');
+        const label = ths[i] || '';
+        const last = i === tds.length - 1;
+        if (last && (!label || /إجراء/.test(label)) && (td.classList.contains('actions') || td.querySelector('.actions') || td.querySelector('button'))) {
+          td.classList.add('t-actions');
+        }
+      });
+      tr.dataset.rfReady = '1';
+    });
+  });
+}
+export function observeReflowTables(root) {
+  if (!root) return;
+  if (reflowRoot === root) { decorateReflowTables(root); return; }
+  if (reflowObserver) reflowObserver.disconnect();
+  reflowRoot = root;
+  decorateReflowTables(root);
+  reflowObserver = new MutationObserver(() => decorateReflowTables(root));
+  reflowObserver.observe(root, { childList: true, subtree: true });
+}

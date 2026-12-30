@@ -11,8 +11,10 @@ export class ApiError extends Error {
   }
 }
 
-export function getToken() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } }
-export function setToken(t) { try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } }
+// Session is HttpOnly in the browser. Keep this compatibility bridge for legacy clients only;
+// royal-beauty UI no longer persists the bearer token in localStorage.
+export function getToken() { return ''; }
+export function setToken(t) { /* HttpOnly cookie owns the modern session; legacy bearer bridge is intentionally disabled. */ }
 
 function buildUrl(path, params) {
   if (!params) return path;
@@ -32,7 +34,7 @@ async function request(method, path, { params, body } = {}) {
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let res;
   try {
-    res = await fetch(buildUrl(path, params), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    res = await fetch(buildUrl(path, params), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
   } catch {
     throw new ApiError('تعذّر الاتصال بالخادم — تأكدي أن النظام يعمل ثم حاولي مرة أخرى', 0, 'network_error');
   }

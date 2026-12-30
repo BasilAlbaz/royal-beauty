@@ -10,7 +10,9 @@ function sessionSummary(sessionId) {
   if (!s) return null;
   const pays = all('SELECT method, COALESCE(SUM(amount),0) AS total, COUNT(*) AS c FROM payments WHERE register_session_id = ? GROUP BY method', sessionId);
   const cashIn = round2(Number(pays.find((p) => p.method === 'cash')?.total || 0));
-  const cashOut = round2(Number(get("SELECT COALESCE(SUM(amount),0) AS v FROM expenses WHERE register_session_id = ? AND method = 'cash' AND status = 'approved'", sessionId).v));
+  const operatingCashOut = round2(Number(get("SELECT COALESCE(SUM(amount),0) AS v FROM expenses WHERE register_session_id = ? AND method = 'cash' AND status = 'approved'", sessionId).v));
+  const supplierCashOut = round2(Number(get("SELECT COALESCE(SUM(amount),0) AS v FROM supplier_payments WHERE session_id = ? AND method = 'cash'", sessionId).v));
+  const cashOut = round2(operatingCashOut + supplierCashOut);
   const opening = round2(Number(s.opening_balance));
   const expected = round2(opening + cashIn - cashOut);
   return {
@@ -21,6 +23,7 @@ function sessionSummary(sessionId) {
     },
     summary: {
       opening_balance: opening, cash_in: cashIn, cash_out: cashOut,
+      operating_cash_out: operatingCashOut, supplier_cash_out: supplierCashOut,
       net_payments: round2(pays.reduce((a, p) => a + Number(p.total), 0)),
       expected_cash: expected,
       by_method: pays.map((p) => ({ method: p.method, total: round2(Number(p.total)), count: Number(p.c) })),
@@ -150,6 +153,25 @@ export default function register(r) {
     return { id, status: 'rejected' };
   }));
 
+  r.get('/api/finance/approvals/summary', ['finance.expense.approve', 'pos.refund.approve'], (ctx) => {
+    const now = nowLocal();
+    const expensesCount = hasPerm(ctx.user, 'finance.expense.approve')
+      ? Number(get("SELECT COUNT(*) AS c FROM expenses WHERE status='pending'").c) : 0;
+    const refundsCount = hasPerm(ctx.user, 'pos.refund.approve')
+      ? Number(get("SELECT COUNT(*) AS c FROM refunds WHERE status='pending'").c) : 0;
+    const expenseOverdue = hasPerm(ctx.user, 'finance.expense.approve')
+      ? Number(get("SELECT COUNT(*) AS c FROM expenses WHERE status='pending' AND expense_date < date(?)", todayLocal()).c) : 0;
+    const refundOverdue = hasPerm(ctx.user, 'pos.refund.approve')
+      ? Number(get("SELECT COUNT(*) AS c FROM refunds WHERE status='pending' AND substr(created_at,1,10) < ?", addDays(todayLocal(), -2)).c) : 0;
+    const total = expensesCount + refundsCount;
+    return {
+      total, expenses: expensesCount, refunds: refundsCount, overdue: expenseOverdue + refundOverdue,
+      server_now: now,
+      action_required: total > 0,
+      label: total ? `${total} طلبات مالية بانتظار القرار` : 'لا توجد اعتمادات معلقة'
+    };
+  });
+
   r.get('/api/finance/approvals', ['finance.expense.approve', 'pos.refund.approve'], (ctx) => {
     const expenses = hasPerm(ctx.user, 'finance.expense.approve') ? all(
       `SELECT e.*, u.full_name AS created_by_name FROM expenses e LEFT JOIN users u ON u.id=e.created_by WHERE e.status='pending' ORDER BY e.expense_date, e.id`) : [];
@@ -159,7 +181,17 @@ export default function register(r) {
        WHERE r.status='pending' ORDER BY r.created_at, r.id`).map((r) => ({
          ...r, items: all('SELECT ri.*, ii.name, ii.item_type FROM refund_items ri JOIN invoice_items ii ON ii.id=ri.invoice_item_id WHERE ri.refund_id=? ORDER BY ri.id', r.id)
        })) : [];
-    return { expenses, refunds };
+    const expenseHistory = hasPerm(ctx.user, 'finance.expense.approve') ? all(
+      `SELECT e.*, u.full_name AS created_by_name, au.full_name AS approved_by_name, ru.full_name AS rejected_by_name
+       FROM expenses e LEFT JOIN users u ON u.id=e.created_by LEFT JOIN users au ON au.id=e.approved_by LEFT JOIN users ru ON ru.id=e.rejected_by
+       WHERE e.status IN ('approved','rejected') ORDER BY COALESCE(e.approved_at,e.rejected_at,e.created_at) DESC LIMIT 100`) : [];
+    const refundHistory = hasPerm(ctx.user, 'pos.refund.approve') ? all(
+      `SELECT r.*, i.number AS invoice_number, c.full_name AS customer_name, u.full_name AS created_by_name,
+              au.full_name AS approved_by_name, ru.full_name AS rejected_by_name
+       FROM refunds r JOIN invoices i ON i.id=r.invoice_id LEFT JOIN customers c ON c.id=i.customer_id
+       LEFT JOIN users u ON u.id=r.created_by LEFT JOIN users au ON au.id=r.approved_by LEFT JOIN users ru ON ru.id=r.rejected_by
+       WHERE r.status IN ('approved','rejected') ORDER BY COALESCE(r.approved_at,r.rejected_at,r.created_at) DESC LIMIT 100`) : [];
+    return { expenses, refunds, history: { expenses: expenseHistory, refunds: refundHistory }, server_now: nowLocal() };
   });
 
   r.post('/api/finance/refunds/:id/approve', 'pos.refund.approve', (ctx) => approveRefund(ctx.user, Number(ctx.params.id)));

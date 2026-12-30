@@ -274,9 +274,9 @@ const pay1 = await call('POST', '/api/procurement/payments', {
   supplier_id: supIdA, invoice_id: dInv.id, amount: 200, method: 'cash', reference: 'CASH-1', notes: 'دفعة نقدية'
 });
 check(/^SP-\d{4}-\d{4}$/.test(pay1.number) && pay1.invoice.status === 'partially_paid' && pay1.invoice.paid_total === 200 && pay1.supplier_balance === 1200, 'cash partial payment 200 → partially_paid, supplier balance 1200', JSON.stringify({ i: pay1.invoice.status, p: pay1.invoice.paid_total, b: pay1.supplier_balance }));
+check(pay1.expense_id == null, 'cash supplier settlement does not create an operating expense', JSON.stringify(pay1));
 const exp1 = await call('GET', `/api/finance/expenses?from=${today}&to=${today}`);
-const payExp = exp1.find((e) => e.id === pay1.expense_id);
-check(!!payExp && payExp.category === 'مستلزمات ومخزون' && payExp.amount === 200 && payExp.method === 'cash' && payExp.register_session_id === openSessionId && payExp.description.includes(pay1.number), 'cash payment posts a linked cash expense in the open register', JSON.stringify(payExp));
+check(!exp1.some((e) => e.description && e.description.includes(pay1.number)), 'cash supplier settlement is excluded from operating expenses', JSON.stringify(exp1));
 const regAfter = await call('GET', '/api/finance/register/current');
 check(regAfter.summary.expected_cash === close2(expectedCashBefore - 200), 'register expected cash decreased by the supplier payment', `${expectedCashBefore} -> ${regAfter.summary.expected_cash}`);
 const movements = await call('GET', `/api/procurement/payments?supplier_id=${supIdA}&method=cash&from=${today}&to=${today}`);
@@ -289,8 +289,9 @@ const cashClosed = await raw('POST', '/api/procurement/payments', { supplier_id:
 check(cashClosed.status === 400 && cashClosed.data.code === 'register_closed', 'cash payment blocked while register is closed', `status=${cashClosed.status}`);
 const pay2 = await call('POST', '/api/procurement/payments', { supplier_id: supIdA, invoice_id: dInv.id, amount: 343, method: 'transfer', reference: 'TRF-TEST-2' });
 check(pay2.invoice.status === 'paid' && pay2.invoice.paid_total === 543 && pay2.supplier_balance === 857, 'transfer payment settles the rest of the invoice → paid (supplier balance 857)', JSON.stringify({ st: pay2.invoice.status, paid: pay2.invoice.paid_total, bal: pay2.supplier_balance }));
-const payExp2 = (await call('GET', `/api/finance/expenses?from=${today}&to=${today}`)).find((e) => e.id === pay2.expense_id);
-check(!!payExp2 && payExp2.method === 'transfer' && payExp2.register_session_id === null && payExp2.amount === 343, 'bank transfer payment posts a non-cash expense without register link');
+check(pay2.expense_id == null, 'bank transfer supplier settlement does not create an operating expense', JSON.stringify(pay2));
+const exp2 = await call('GET', `/api/finance/expenses?from=${today}&to=${today}`);
+check(!exp2.some((e) => e.description && e.description.includes(pay2.number)), 'bank transfer supplier settlement is excluded from operating expenses', JSON.stringify(exp2));
 await as('owner');
 reg = await call('POST', '/api/finance/register/open', { opening_balance: 500 });
 check(reg.session?.status === 'open', 'register reopened for remaining tests');

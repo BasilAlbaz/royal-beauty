@@ -19,6 +19,10 @@ const TEAM_STATUS = {
 export async function render(el, ctx) {
   let range = ctx.query.range || '7d';
   let loadSeq = 0;
+  let approvalTimer = null;
+  let approvalSummary = null;
+  let detached = false;
+  el._dashboardCleanup = () => { detached = true; if (approvalTimer) clearInterval(approvalTimer); };
 
   const shell = () => {
     const u = store.user;
@@ -45,9 +49,19 @@ export async function render(el, ctx) {
     if (!body) return;
     body.innerHTML = loadingBlock();
     try {
-      const d = await api.get('/api/dashboard', { range });
-      if (requestSeq !== loadSeq) return;
-      renderDash(body, d, load);
+      const canApprovals = can('finance.expense.approve') || can('pos.refund.approve');
+      const [d, approval] = await Promise.all([
+        api.get('/api/dashboard', { range }),
+        canApprovals ? api.get('/api/finance/approvals/summary').catch(() => null) : Promise.resolve(null)
+      ]);
+      if (requestSeq !== loadSeq || detached) return;
+      approvalSummary = approval;
+      renderDash(body, d, load, approvalSummary);
+      if (approvalTimer) clearInterval(approvalTimer);
+      approvalTimer = setInterval(() => {
+        if (detached || document.hidden) return;
+        refreshApprovalSummary();
+      }, 30000);
     } catch (e) {
       if (requestSeq !== loadSeq) return;
       body.innerHTML = `<div class="card card-pad">${errorBlock(e.message, 'dash-retry')}</div>`;
@@ -55,12 +69,54 @@ export async function render(el, ctx) {
     }
   };
 
+  async function refreshApprovalSummary() {
+    if (!(can('finance.expense.approve') || can('pos.refund.approve'))) return;
+    try {
+      approvalSummary = await api.get('/api/finance/approvals/summary');
+      await load();
+    } catch { /* keep the last known count until the next successful refresh */ }
+  }
+
   shell();
   await load();
   refreshPendingCount();
 }
 
-function renderDash(body, d, reload) {
+function approvalAlertHtml(summary) {
+  if (!summary?.action_required) return '';
+  const total = Number(summary.total || 0);
+  const overdue = Number(summary.overdue || 0);
+  return `<a id="dash-action-center" class="dash-action-center ${overdue ? 'overdue' : ''}" href="#/finance?tab=approvals">
+    <div class="dac-icon">${icon('shield', 18)}</div>
+    <div class="dac-main">
+      <div class="dac-kicker">إجراء مطلوب <span class="dac-count num">${total}</span></div>
+      <div class="dac-title">طلبات الاعتماد المالي بانتظار القرار</div>
+      <div class="dac-copy">${summary.expenses ? `${summary.expenses} مصروفًا` : ''}${summary.expenses && summary.refunds ? ' · ' : ''}${summary.refunds ? `${summary.refunds} استردادًا` : ''}${overdue ? ` · ${overdue} طلب متأخر` : ' · ضمن مهلة القرار'}</div>
+    </div>
+    <div class="dac-status"><span>بانتظار مراجعتك</span>${icon('arrow-left', 16)}</div>
+  </a>`;
+}
+
+function bookingAlertHtml(count) {
+  if (!count) return '';
+  return `<a class="dash-action-card booking" href="#/appointments?status=pending">
+    <div class="dac-icon">${icon('clock', 18)}</div>
+    <div class="dac-main">
+      <div class="dac-kicker">حجوزات بانتظار التأكيد <span class="dac-count blue num">${count}</span></div>
+      <div class="dac-title">${count} حجز يحتاج تأكيد الاستقبال</div>
+      <div class="dac-copy">راجعي الحجوزات المعلقة وأكديها أو أرفضيها مع كتابة السبب</div>
+    </div>
+    <div class="dac-status"><span>فتح القائمة</span>${icon('arrow-left', 16)}</div>
+  </a>`;
+}
+
+function bindApprovalAlert(root) {
+  root.querySelector('#dash-action-center')?.addEventListener('click', () => {
+    location.hash = '#/finance?tab=approvals';
+  });
+}
+
+function renderDash(body, d, reload, approvalSummary = null) {
   const finance = d.can.finance;
   const k = d.kpis;
   const u = store.user;
@@ -78,6 +134,11 @@ function renderDash(body, d, reload) {
       ${d.ops.pending_count > 0 && can('appointments.manage') ? `<a class="dh-chip warn" href="#/appointments?status=pending">${icon('clock', 14)} ${d.ops.pending_count} حجز بانتظار التأكيد</a>` : ''}
       ${finance && d.series ? `<div class="dh-chip">${icon('trending-up', 14)} صافي الفترة <b class="num">${money(k.net_sales)}</b></div>` : ''}
     </div>`;
+
+  const bookingCard = can('appointments.manage') ? bookingAlertHtml(d.ops.pending_count) : '';
+  const actionCenter = (bookingCard || approvalAlertHtml(approvalSummary))
+    ? `<div class="dash-action-grid">${bookingCard}${approvalAlertHtml(approvalSummary)}</div>`
+    : '';
 
   const kpisHtml = finance ? `
     <div class="kpi-grid">
@@ -147,6 +208,7 @@ function renderDash(body, d, reload) {
         <a class="btn btn-ghost btn-sm" href="#/appointments">${icon('calendar', 15)} فتح التقويم</a>
       </div>
       <div class="card-body flush dash-appts-list">${todayRows || emptyState('calendar', 'لا توجد حجوزات اليوم', 'ابدئي بإضافة حجز جديد لعملائك.', can('appointments.manage') ? `<a class="btn btn-primary btn-sm" href="#/appointments/new">${icon('plus', 15)} حجز جديد</a>` : '')}</div>
+      ${d.today_appointments.length > 5 ? `<div class="dash-scroll-hint"><span>${icon('calendar', 13)} ${d.today_appointments.length} حجزًا اليوم</span><span>مرري داخل القائمة لعرض البقية</span></div>` : ''}
     </div>`;
 
   const teamRows = d.team.map((t) => {
@@ -166,16 +228,16 @@ function renderDash(body, d, reload) {
 
   const invRows = d.latest_invoices.map((i) => `
     <tr class="clickable" data-inv="${i.id}">
-      <td><div class="cell-main num">${esc(i.number)}</div><div class="cell-sub">${esc(fmtDateTime(i.created_at))}</div></td>
-      <td>${esc(i.customer_name || 'عميلة نقدية')}</td>
-      <td class="small muted">${i.items_count} بند</td>
-      <td class="num bold">${money(i.total)}</td>
-      <td>${invStatusPill(i.status)}</td>
+      <td class="t-primary"><div><div class="cell-main num">${esc(i.number)}</div><div class="cell-sub">${esc(fmtDateTime(i.created_at))}</div></div></td>
+      <td data-label="العميلة">${esc(i.customer_name || 'عميلة نقدية')}</td>
+      <td class="small muted" data-label="البنود">${i.items_count} بند</td>
+      <td class="num bold" data-label="الإجمالي">${money(i.total)}</td>
+      <td data-label="الحالة">${invStatusPill(i.status)}</td>
     </tr>`).join('');
   const latestCard = finance ? `
     <div class="card dash-invoices">
       <div class="card-head"><div><h3>أحدث الفواتير <span class="en">Latest Invoices</span></h3><div class="sub">آخر 6 عمليات بيع</div></div>${can('finance.view') ? `<a class="btn btn-ghost btn-sm" href="#/finance?tab=overview">${icon('receipt', 15)} كل الفواتير</a>` : ''}</div>
-      <div class="card-body flush table-wrap">${invRows ? `<table class="table table-compact"><thead><tr><th>الفاتورة</th><th>العميلة</th><th>البنود</th><th>الإجمالي</th><th>الحالة</th></tr></thead><tbody>${invRows}</tbody></table>` : emptyState('receipt', 'لا توجد فواتير بعد', '')}</div>
+      <div class="card-body flush table-wrap">${invRows ? `<table class="table table-compact dash-inv-table table-reflow cols-2"><thead><tr><th>الفاتورة</th><th>العميلة</th><th>البنود</th><th>الإجمالي</th><th>الحالة</th></tr></thead><tbody>${invRows}</tbody></table>` : emptyState('receipt', 'لا توجد فواتير بعد', '')}</div>
     </div>` : '';
 
   const lowRows = d.low_stock.map((p) => {
@@ -201,7 +263,7 @@ function renderDash(body, d, reload) {
       </div>
     </div>` : '';
 
-  body.innerHTML = `<style></style>${sub.outerHTML}${kpisHtml}
+  body.innerHTML = `<style></style>${sub.outerHTML}${actionCenter}${kpisHtml}
     <div class="dash-grid-2">${chartCard}${finCard}</div>
     <div class="dash-grid-3">${todayCard}${teamCard}</div>
     <div class="dash-grid-bottom">${latestCard}${stockCard}</div>`;

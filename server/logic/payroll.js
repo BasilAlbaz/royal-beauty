@@ -67,13 +67,38 @@ export function unpaidLeaveDates(employeeId, from, to) {
   return set;
 }
 
+// Unified specialist performance revenue definition:
+// - completed service value only (sold/issued service lines are not enough)
+// - net of approved refunded service value in the same period
+// Commission ledger remains the authoritative commission record and is also netted on refunds.
 export function revenueFor(employeeId, period) {
-  const row = get(
-    `SELECT COALESCE(SUM(ii.net_total), 0) AS v FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id
-     WHERE ii.employee_id = ? AND ii.item_type = 'service' AND i.status != 'voided' AND substr(i.created_at, 1, 7) = ?`,
+  const completed = get(
+    `SELECT COALESCE(SUM(ii.net_total), 0) AS v
+     FROM invoice_items ii
+     JOIN invoices i ON i.id = ii.invoice_id
+     JOIN appointments a ON a.id = i.appointment_id
+     WHERE ii.employee_id = ?
+       AND ii.item_type = 'service'
+       AND i.status != 'voided'
+       AND a.status = 'completed'
+       AND substr(a.start_at, 1, 7) = ?`,
     employeeId, period
   );
-  return round2(Number(row.v));
+  const refunded = get(
+    `SELECT COALESCE(SUM(rfi.amount), 0) AS v
+     FROM refund_items rfi
+     JOIN invoice_items ii ON ii.id = rfi.invoice_item_id
+     JOIN invoices i ON i.id = ii.invoice_id
+     JOIN appointments a ON a.id = i.appointment_id
+     JOIN refunds r ON r.id = rfi.refund_id AND r.status = 'approved'
+     WHERE ii.employee_id = ?
+       AND ii.item_type = 'service'
+       AND i.status != 'voided'
+       AND a.status = 'completed'
+       AND substr(r.approved_at, 1, 7) = ?`,
+    employeeId, period
+  );
+  return round2(Math.max(0, Number(completed.v) - Number(refunded.v)));
 }
 
 export function commissionFor(employeeId, period) {
