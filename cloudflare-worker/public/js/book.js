@@ -1091,7 +1091,12 @@ function onClick(e) {
       } else if (to === 3) {
         if (!S.slot) return;
         S.step = 3; S.formError = ''; S.formErrors = {};
-        renderMain(); scrollMainTop();
+        renderMain();
+        // On mobile the dark summary stacks above the form; bring the details panel into view.
+        requestAnimationFrame(() => {
+          try { qs('.pub-content .pub-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' }); }
+          catch { scrollMainTop(); }
+        });
       }
       return;
     }

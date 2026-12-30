@@ -80,6 +80,14 @@ assert.match(appSource, /cleanupPage/, 'route changes must invoke page cleanup c
 const loginSource = await readFile(new URL('../public/js/pages/login.js', import.meta.url), 'utf8');
 assert.doesNotMatch(loginSource, /royal123|demo-item|demo-grid|حساب تجريبي/, 'login screen must not expose demo accounts or the demo password');
 
+// Public booking mobile regression: the step-3 honeypot must not create a ~10000px
+// horizontal overflow (it produced a blank page on phones after the date step).
+const bookCss = await readFile(new URL('../public/book.css', import.meta.url), 'utf8');
+assert.doesNotMatch(bookCss, /\.pub-hp[^}]*left:\s*-\s*10000px/, 'booking honeypot must not use a -10000px left offset');
+assert.match(bookCss, /overflow-x:\s*clip/, 'booking page must clip horizontal overflow');
+const bookSource = await readFile(new URL('../public/js/book.js', import.meta.url), 'utf8');
+assert.match(bookSource, /pub-content \.pub-panel[\s\S]{0,120}scrollIntoView/, 'step 3 must scroll the details panel into view on mobile');
+
 const settingsSource = await readFile(new URL('../public/js/pages/settings.js', import.meta.url), 'utf8');
 assert.match(settingsSource, /s\.device/, 'session management modal must show device metadata');
 assert.match(settingsSource, /s\.last_seen_at/, 'session management modal must show last-seen time');

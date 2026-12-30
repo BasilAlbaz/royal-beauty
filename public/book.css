@@ -201,7 +201,18 @@
 .pub-consent input:checked { background: var(--gold); border-color: var(--gold); }
 .pub-consent input:checked::after { content: ''; width: 9px; height: 5px; border-left: 2px solid #1D160C; border-bottom: 2px solid #1D160C; transform: rotate(-45deg) translate(1px, -1px); }
 .pub-consent.invalid input { border-color: var(--red); box-shadow: 0 0 0 3px rgba(178, 58, 58, .10); }
-.pub-hp { position: absolute !important; left: -10000px !important; top: auto !important; width: 1px !important; height: 1px !important; overflow: hidden !important; opacity: 0 !important; pointer-events: none; }
+/* Honeypot: visually hidden WITHOUT negative offsets — left:-10000px created a ~10000px
+   horizontal overflow on step 3, and mobile browsers could land in that blank overflow area. */
+.pub-hp {
+  position: absolute !important; width: 1px !important; height: 1px !important;
+  padding: 0 !important; margin: -1px !important; overflow: hidden !important;
+  clip: rect(0 0 0 0) !important; clip-path: inset(50%) !important;
+  white-space: nowrap !important; border: 0 !important; opacity: 0 !important; pointer-events: none;
+}
+/* Safety net: never let a booking-page element create page-level horizontal scroll.
+   `clip` (unlike hidden) does not create a scroll container, so sticky header/summary keep working. */
+html, body.pub-body { overflow-x: clip; }
+.pub-panel { scroll-margin-top: 78px; }
 .pub-deposit-note { display: flex; align-items: flex-start; gap: 9px; padding: 11px 13px; margin-top: 14px; border-radius: 12px; border: 1px solid #EBD9B9; background: linear-gradient(140deg, #FCF7EC, #F8EEDB); color: #6D5222; font-size: 12.5px; line-height: 1.7; }
 .pub-deposit-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--gold-deep); }
 .pub-policy { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; background: #FCFAF5; overflow: hidden; }
