@@ -49,8 +49,20 @@ export function dateOnly(dt) { return String(dt).slice(0, 10); }
 export function weekdayIdx(dateOrDt) { return (parseDT(dateOrDt).getDay() + 1) % 7; }
 export function weekStart(dateStr) { return addDays(dateStr, -weekdayIdx(dateStr)); }
 export function minutesOf(hhmm) {
-  const [h, m] = String(hhmm).split(':').map(Number);
-  return h * 60 + (m || 0);
+  const [h, m] = String(hhmm || '00:00').split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+// An END time of "00:00" means midnight at the end of the day (24:00), not 0 minutes.
+export function endMinutes(hhmm) {
+  const m = minutesOf(hhmm);
+  return m === 0 ? 1440 : m;
+}
+// Minutes from `date` 00:00 to an appointment block_end timestamp.
+// A block ending at 00:00 on the following calendar day is exactly 24:00 of `date`.
+export function blockEndMinutes(blockEndIso, date) {
+  const endDate = String(blockEndIso || '').slice(0, 10);
+  const m = minutesOf(String(blockEndIso || '').slice(11, 16));
+  return endDate && endDate !== date ? m + 1440 : m;
 }
 export function minutesToHm(mins) { return `${p2(Math.floor(mins / 60))}:${p2(mins % 60)}`; }
 export function atTime(dateStr, hhmm) { return `${String(dateStr).slice(0, 10)}T${hhmm.length === 5 ? hhmm + ':00' : hhmm}`; }

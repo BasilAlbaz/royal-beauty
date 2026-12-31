@@ -1,5 +1,5 @@
 import { all, get, getSettings } from '../db.js';
-import { todayLocal, addDays, round2, weekdayIdx, fmtDT, minutesOf } from '../util.js';
+import { todayLocal, addDays, round2, weekdayIdx, fmtDT, minutesOf, endMinutes } from '../util.js';
 
 const dtFrom = (d) => d + 'T00:00:00';
 const dtTo = (d) => d + 'T23:59:59';
@@ -95,7 +95,8 @@ export function dailySeries(from, to) {
 export function hourlySeries(date) {
   const settings = getSettings();
   const openH = Math.floor(minutesOf(settings.open_time) / 60);
-  const closeH = Math.ceil(minutesOf(settings.close_time) / 60);
+  // A midnight close (00:00 → 1440) ends at hour 24; bucket by start hour, so cap at 23.
+  const closeH = Math.min(23, Math.ceil(endMinutes(settings.close_time) / 60));
   const invRows = all("SELECT CAST(substr(created_at,12,2) AS INTEGER) AS h, SUM(total) AS v FROM invoices WHERE substr(created_at,1,10) = ? AND status != 'voided' GROUP BY h", date);
   const refRows = all("SELECT CAST(substr(COALESCE(approved_at,created_at),12,2) AS INTEGER) AS h, SUM(amount) AS v FROM refunds WHERE status='approved' AND substr(COALESCE(approved_at,created_at),1,10) = ? GROUP BY h", date);
   const aptRows = all("SELECT CAST(substr(start_at,12,2) AS INTEGER) AS h, COUNT(*) AS v FROM appointments WHERE substr(start_at,1,10) = ? AND status != 'cancelled' GROUP BY h", date);

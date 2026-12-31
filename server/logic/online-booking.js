@@ -4,8 +4,9 @@ import crypto from 'node:crypto';
 import { all, get, run, tx, getSettings, writeSetting, audit } from '../db.js';
 import { hasPerm } from '../auth.js';
 import {
-  HttpError, nowLocal, todayLocal, parseDT, addMin, addDays, weekdayIdx, minutesOf,
-  round2, randomCode, isValidDateStr, normalizePhone, isValidEgyptPhone
+  HttpError, nowLocal, todayLocal, parseDT, addMin, addDays, weekdayIdx,
+  round2, randomCode, isValidDateStr, normalizePhone, isValidEgyptPhone,
+  endMinutes, blockEndMinutes
 } from '../util.js';
 import * as A from './appointments.js';
 import { nextCustomerCode } from './numbers.js';
@@ -305,8 +306,8 @@ export function createPublicBooking(body, req) {
     const chain = A.computeChain(date, startAt, rawItems);
     if (!chain) throw new HttpError(409, 'الموعد المختار لم يعد متاحًا — يرجى اختيار موعد آخر', 'slot_conflict');
     const blockEnd = chain.block_end;
-    const blockEndMin = minutesOf(blockEnd.slice(11, 16)) + (blockEnd.slice(0, 10) !== date ? 1441 : 0);
-    if (blockEnd.slice(0, 10) !== date || blockEndMin > minutesOf(settings.close_time)) {
+    const blockEndMin = blockEndMinutes(blockEnd, date);
+    if (blockEndMin > endMinutes(settings.close_time)) {
       throw new HttpError(409, 'الموعد يمتد بعد ساعات العمل — يرجى اختيار موعد أبكر', 'outside_hours');
     }
 
@@ -434,8 +435,8 @@ export function publicReschedule(body, req) {
     const chain = A.computeChain(date, startAt, rawItems, { excludeAppointmentId: a.id });
     if (!chain) throw new HttpError(409, 'الموعد الجديد غير متاح — يرجى اختيار وقت آخر', 'slot_conflict');
     const blockEnd = chain.block_end;
-    const blockEndMin = minutesOf(blockEnd.slice(11, 16)) + (blockEnd.slice(0, 10) !== date ? 1441 : 0);
-    if (blockEnd.slice(0, 10) !== date || blockEndMin > minutesOf(settings.close_time)) {
+    const blockEndMin = blockEndMinutes(blockEnd, date);
+    if (blockEndMin > endMinutes(settings.close_time)) {
       throw new HttpError(409, 'الموعد يمتد بعد ساعات العمل — يرجى اختيار موعد أبكر', 'outside_hours');
     }
     const clash = get(

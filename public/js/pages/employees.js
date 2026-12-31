@@ -200,7 +200,11 @@ export async function render(el) {
         body.base_salary = Number(qs('#ef-salary', modal).value || 0);
       }
       if (body.full_name.length < 2) { errEl.textContent = 'اكتبي اسم الأخصائية بالكامل.'; errEl.classList.remove('hidden'); return; }
-      for (const s of shifts) if (!s.start_time || !s.end_time || s.start_time >= s.end_time) { errEl.textContent = `مواعيد شيفت ${SHIFT_LABELS[s.weekday]} غير صحيحة — وقت البداية لازم يكون قبل النهاية.`; errEl.classList.remove('hidden'); return; }
+      const shiftMin = (t) => { const [h, m] = String(t || '').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+      for (const s of shifts) {
+        const endEff = shiftMin(s.end_time) === 0 ? 1440 : shiftMin(s.end_time); // 00:00 = منتصف الليل
+        if (!s.start_time || !s.end_time || shiftMin(s.start_time) >= endEff) { errEl.textContent = `مواعيد شيفت ${SHIFT_LABELS[s.weekday]} غير صحيحة — وقت البداية لازم يكون قبل النهاية (ونهاية 00:00 تعني منتصف الليل).`; errEl.classList.remove('hidden'); return; }
+      }
       setLoading(ev.currentTarget, true);
       try {
         if (isEdit) await api.patch(`/api/employees/${emp.id}`, body);

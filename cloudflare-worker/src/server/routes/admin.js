@@ -1,6 +1,6 @@
 import { all, get, run, tx, audit, getSettings, writeSetting, DEFAULT_SETTINGS } from '../db-core.js';
 import { ROLE_LABELS, hashPassword, publicUser, hasPerm, destroyUserSessions, listUserSessions, destroyUserSession } from '../auth.js';
-import { HttpError, nowLocal, todayLocal } from '../util.js';
+import { HttpError, nowLocal, todayLocal, minutesOf, endMinutes } from '../util.js';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 // The hosted Worker is the production edition: strong passwords are always enforced
@@ -65,7 +65,7 @@ export default function register(r) {
       if (!TIME_RE.test(String(b[k]))) throw new HttpError(400, 'توقيت العمل غير صحيح');
       next[k] = String(b[k]);
     }
-    if (next.open_time >= next.close_time) throw new HttpError(400, 'توقيت الفتح لازم يكون قبل الإغلاق');
+    if (minutesOf(next.open_time) >= endMinutes(next.close_time)) throw new HttpError(400, 'توقيت الفتح لازم يكون قبل الإغلاق (ولو الإغلاق الساعة 12 منتصف الليل تُختار 00:00)');
     if (b.working_days !== undefined) {
       if (!Array.isArray(b.working_days)) throw new HttpError(400, 'أيام العمل غير صحيحة');
       const days = [...new Set(b.working_days.map(Number))].filter((d) => d >= 0 && d <= 6);

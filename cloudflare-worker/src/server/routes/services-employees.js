@@ -1,6 +1,6 @@
 import { all, get, run, tx, audit } from '../db-core.js';
 import { hasPerm } from '../auth.js';
-import { HttpError, nowLocal, todayLocal, round2 } from '../util.js';
+import { HttpError, nowLocal, todayLocal, round2, minutesOf, endMinutes } from '../util.js';
 import { applyCatalogTemplate } from '../logic/catalog-template.js';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -160,17 +160,21 @@ export default function register(r) {
     const base_salary = round2(Number(val('base_salary', 0) || 0));
     if (base_salary < 0) throw new HttpError(400, 'الراتب الأساسي غير صحيح');
     const is_active = val('is_active', true) ? 1 : 0;
-    const rawShifts = Array.isArray(val('shifts', existing ? all('SELECT weekday, start_time, end_time FROM employee_shifts WHERE employee_id = ?', existing.id) : []))
-      ? val('shifts', []) : [];
+    // Partial PATCH must preserve existing child rows when the field is omitted:
+    // `existing` is the employees table row (no shifts/service_ids columns), so load them explicitly.
+    const existingShifts = existing ? all('SELECT weekday, start_time, end_time FROM employee_shifts WHERE employee_id = ?', existing.id) : [];
+    const existingServiceIds = existing ? all('SELECT service_id FROM service_employees WHERE employee_id = ?', existing.id).map((x) => x.service_id) : [];
+    const rawShifts = Array.isArray(b.shifts) ? b.shifts : existingShifts;
     const seen = new Set();
     const shifts = rawShifts.map((s) => ({ weekday: Number(s.weekday), start_time: String(s.start_time || ''), end_time: String(s.end_time || '') }));
     for (const s of shifts) {
       if (!(s.weekday >= 0 && s.weekday <= 6) || seen.has(s.weekday)) throw new HttpError(400, 'أيام الشيفت غير صحيحة');
       seen.add(s.weekday);
-      if (!TIME_RE.test(s.start_time) || !TIME_RE.test(s.end_time) || s.start_time >= s.end_time) throw new HttpError(400, 'مواعيد الشيفت غير صحيحة');
+      if (!TIME_RE.test(s.start_time) || !TIME_RE.test(s.end_time) || minutesOf(s.start_time) >= endMinutes(s.end_time)) throw new HttpError(400, 'مواعيد الشيفت غير صحيحة — وقت البداية لازم يكون قبل النهاية (ونهاية 00:00 تعني منتصف الليل)');
     }
-    const service_ids = Array.isArray(val('service_ids', existing ? all('SELECT service_id FROM service_employees WHERE employee_id = ?', existing.id).map((x) => x.service_id) : []))
-      ? [...new Set(val('service_ids', existing ? all('SELECT service_id FROM service_employees WHERE employee_id = ?', existing.id).map((x) => x.service_id) : []).map(Number))] : [];
+    const service_ids = Array.isArray(b.service_ids)
+      ? [...new Set(b.service_ids.map(Number))]
+      : existingServiceIds;
     for (const sid of service_ids) if (!get('SELECT id FROM services WHERE id = ?', sid)) throw new HttpError(400, 'خدمة غير موجودة ضمن الاختيار');
     return {
       full_name, title: String(val('title', '') || '').trim(), phone: String(val('phone', '') || '').trim(),

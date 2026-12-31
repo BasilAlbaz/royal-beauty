@@ -2,7 +2,7 @@ import { all, get, run, tx, getSettings, openRegisterSession, audit } from '../d
 import { hasPerm } from '../auth.js';
 import {
   HttpError, nowLocal, todayLocal, parseDT, addMin, weekdayIdx, minutesOf, atTime,
-  round2, randomCode, overlap, isValidDateStr, fmtDT
+  round2, randomCode, overlap, isValidDateStr, fmtDT, endMinutes, blockEndMinutes
 } from '../util.js';
 import { nextPaymentNo } from './numbers.js';
 import { assertPeriodOpen } from './financial-controls.js';
@@ -82,7 +82,8 @@ export function computeChain(date, startDT, rawItems, opts = {}) {
         const itemStartMin = minutesOf(cursor.slice(11, 16));
         if (itemStartMin < minutesOf(shift.start)) continue;
         // The specialist is blocked for duration + buffer, so the shift must cover block_end too.
-        if (itemStartMin + dur + buf > minutesOf(shift.end)) continue;
+        // A shift ending at "00:00" runs to midnight (1440 minutes).
+        if (itemStartMin + dur + buf > endMinutes(shift.end)) continue;
       }
       if (isEmployeeBusy(eid, cursor, blockEnd, opts.excludeAppointmentId || null)) continue;
       const resourceIds = allocateServiceResources(svc.id, cursor, blockEnd, opts.excludeAppointmentId || null);
@@ -111,7 +112,7 @@ export function getSlots(date, rawItems, opts = {}) {
   const services = loadActiveServices(rawItems.map((i) => i.service_id));
   const totalSpan = rawItems.reduce((a, it) => { const s = services[it.service_id]; return a + s.duration_min + (s.buffer_min || 0); }, 0);
   const openMin = minutesOf(settings.open_time);
-  const closeMin = minutesOf(settings.close_time);
+  const closeMin = endMinutes(settings.close_time); // "00:00" close = midnight = 1440
   const step = Number(settings.slot_step || 15);
   const now = nowLocal();
   const allowPast = !!opts.allowPast;
@@ -191,8 +192,8 @@ export function createAppointment(user, body) {
         const trial = computeChain(date, startAt, items, { ignoreShift: true });
         if (trial) {
           // The specialist stays blocked until block_end (duration + buffer), so both must fit inside opening hours.
-          const blockEndMin = minutesOf(trial.block_end.slice(11, 16)) + (trial.block_end.slice(0, 10) !== date ? 1441 : 0);
-          const outside = !withinCenterHours || !timeOk || blockEndMin > minutesOf(settings.close_time) || !computeChain(date, startAt, items);
+          const blockEndMin = blockEndMinutes(trial.block_end, date);
+          const outside = !withinCenterHours || !timeOk || blockEndMin > endMinutes(settings.close_time) || !computeChain(date, startAt, items);
           if (outside) {
             chain = trial;
             overrideNeeded = true;
@@ -205,8 +206,8 @@ export function createAppointment(user, body) {
       if (!chain) throw new HttpError(409, 'الموعد المختار لم يعد متاحًا — اختاري موعدًا آخر', 'slot_conflict');
     } else {
       // Validate the full block (service end + buffer) — mirrors getSlots so a slot offered by the wizard is always accepted.
-      const blockEndMin = minutesOf(chain.block_end.slice(11, 16)) + (chain.block_end.slice(0, 10) !== date ? 1441 : 0);
-      if (minutesOf(startAt.slice(11, 16)) < minutesOf(settings.open_time) || blockEndMin > minutesOf(settings.close_time) || chain.block_end.slice(0, 10) !== date) {
+      const blockEndMin = blockEndMinutes(chain.block_end, date);
+      if (minutesOf(startAt.slice(11, 16)) < minutesOf(settings.open_time) || blockEndMin > endMinutes(settings.close_time)) {
         if (!hasPerm(user, 'appointments.override')) throw new HttpError(409, 'الموعد خارج ساعات العمل', 'outside_hours');
         if (!body.override_reason || !String(body.override_reason).trim()) throw new HttpError(409, 'الموعد خارج ساعات العمل — اكتبي سبب الاستثناء', 'override_reason_required');
         overrideNeeded = true;
@@ -381,8 +382,8 @@ export function rescheduleAppointment(user, id, body) {
     if (!settings.working_days.includes(weekdayIdx(date))) throw new HttpError(409, 'السنتر مغلق في هذا اليوم', 'closed_day');
     const chain = computeChain(date, startAt, rawItems, { excludeAppointmentId: id });
     if (!chain) throw new HttpError(409, 'الموعد الجديد غير متاح — اختاري وقتًا آخر', 'slot_conflict');
-    const blockEndMin = minutesOf(chain.block_end.slice(11, 16)) + (chain.block_end.slice(0, 10) !== date ? 1441 : 0);
-    if (minutesOf(chain.start_at.slice(11, 16)) < minutesOf(settings.open_time) || blockEndMin > minutesOf(settings.close_time) || chain.block_end.slice(0, 10) !== date) {
+    const blockEndMin = blockEndMinutes(chain.block_end, date);
+    if (minutesOf(chain.start_at.slice(11, 16)) < minutesOf(settings.open_time) || blockEndMin > endMinutes(settings.close_time)) {
       throw new HttpError(409, 'الموعد خارج ساعات العمل', 'outside_hours');
     }
     const now = nowLocal();

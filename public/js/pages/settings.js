@@ -154,7 +154,9 @@ export async function render(el, ctx) {
       if (!Number.isInteger(payload.late_grace_minutes) || payload.late_grace_minutes < 0 || payload.late_grace_minutes > 120) { errEl.textContent = 'فترة السماح للتأخير لازم تكون رقمًا صحيحًا بين 0 و120 دقيقة.'; errEl.classList.remove('hidden'); return; }
       if (!Number.isInteger(payload.payroll_work_days) || payload.payroll_work_days < 20 || payload.payroll_work_days > 31) { errEl.textContent = 'أيام العمل الشهرية لخصم الغياب لازم تكون رقمًا صحيحًا بين 20 و31.'; errEl.classList.remove('hidden'); return; }
       if (!payload.working_days.length) { errEl.textContent = 'اختاري يوم عمل واحدًا على الأقل.'; errEl.classList.remove('hidden'); return; }
-      if (payload.open_time >= payload.close_time) { errEl.textContent = 'وقت الفتح لازم يكون قبل وقت الإغلاق.'; errEl.classList.remove('hidden'); return; }
+      const tMin = (t) => { const [h, m] = String(t || '').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+      const closeEff = tMin(payload.close_time) === 0 ? 1440 : tMin(payload.close_time); // 00:00 = منتصف الليل نهاية اليوم
+      if (tMin(payload.open_time) >= closeEff) { errEl.textContent = 'وقت الفتح لازم يكون قبل وقت الإغلاق (ولو الإغلاق 12 منتصف الليل اختاري 00:00).'; errEl.classList.remove('hidden'); return; }
       if (!payload.center_name) { errEl.textContent = 'اكتبي الاسم التجاري للمركز.'; errEl.classList.remove('hidden'); return; }
       setLoading(ev.currentTarget, true, 'جارٍ الحفظ…');
       try {
